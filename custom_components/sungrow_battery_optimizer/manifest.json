@@ -1,8 +1,16 @@
 {
   "domain": "sungrow_battery_optimizer",
   "name": "Sungrow Battery Optimizer",
-  "after_dependencies": ["recorder"],
-  "codeowners": ["@tristangrichard"],
+  "after_dependencies": [
+    "recorder"
+  ],
+  "categories": [
+    "energy.solar_batteries",
+    "energy.energy_prices"
+  ],
+  "codeowners": [
+    "@tristangrichard"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/tristangrichard/ha-sungrow-battery-optimizer",
   "integration_type": "service",
