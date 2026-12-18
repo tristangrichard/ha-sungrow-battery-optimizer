@@ -1,0 +1,102 @@
+"""Switches: inverter control (off = shadow mode) and grid charging."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import PlannerConfigEntry
+from .entity import PlannerEntity
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: PlannerConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    """Add the switches."""
+    c = entry.runtime_data
+    async_add_entities(
+        [
+            EnabledSwitch(c, "enabled"),
+            ControlSwitch(c, "control"),
+            GridChargingSwitch(c, "grid_charging"),
+            ExportLimitSwitch(c, "export_limiting"),
+        ]
+    )
+
+
+class ExportLimitSwitch(PlannerEntity, SwitchEntity):
+    """On: with the battery full and a negative (below threshold) export price, export is limited to 0 W."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """Export limiting is allowed."""
+        return self.coordinator.snapshot.export_limit_allowed
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Allow."""
+        await self.coordinator.async_set_export_limiting(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Forbid."""
+        await self.coordinator.async_set_export_limiting(False)
+
+
+class EnabledSwitch(PlannerEntity, SwitchEntity):
+    """Off: the planner does nothing at all, and hands the inverter back if it had it."""
+
+    @property
+    def is_on(self) -> bool:
+        """The planner runs."""
+        return self.coordinator.snapshot.enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Run."""
+        await self.coordinator.async_set_enabled(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop."""
+        await self.coordinator.async_set_enabled(False)
+
+
+class ControlSwitch(PlannerEntity, SwitchEntity):
+    """On: the planner drives the inverter. Off (default): shadow mode, plan only."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """Control is on."""
+        return self.coordinator.snapshot.control_enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Take control."""
+        await self.coordinator.async_set_control(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Back to shadow mode."""
+        await self.coordinator.async_set_control(False)
+
+
+class GridChargingSwitch(PlannerEntity, SwitchEntity):
+    """Off: no grid charges start, and a running one stops."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """Grid charging is allowed."""
+        return self.coordinator.snapshot.grid_charging_allowed
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Allow."""
+        await self.coordinator.async_set_grid_charging(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Forbid."""
+        await self.coordinator.async_set_grid_charging(False)

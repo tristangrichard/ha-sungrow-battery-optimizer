@@ -1,0 +1,18 @@
+plan_now:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sungrow_battery_optimizer
+enable_control:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sungrow_battery_optimizer
+disable_control:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: sungrow_battery_optimizer

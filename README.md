@@ -1,0 +1,146 @@
+# Sungrow Battery Optimizer
+
+An open-source, local alternative to 1KOMMA5° Heartbeat for Home Assistant. It plans when to charge your Sungrow home battery from the grid and how far to let it discharge, from dynamic electricity prices, your solar forecast and your house's own consumption. Everything runs inside Home Assistant, and every input is yours to pick.
+
+It is built for the Sungrow SHx hybrid inverters that the Sungrow SHx Modbus integration supports. Other inverters work through the generic adapter.
+
+It starts in **shadow mode**: it plans and publishes what it would do, and touches nothing until you turn on **Control**.
+
+## Features
+
+- **Reduces energy cost.** Every quarter of an hour it finds the cheapest way to run the battery over all known prices (today, and tomorrow once published), using dynamic programming over the battery level. It counts charge and discharge losses, a wear cost per kWh, and the value of energy still stored when the prices run out. It compares the plan with plain self-consumption and publishes the estimated saving.
+- **Plans from prices and production.** It reads buy and sell prices, the solar forecast (pessimistic p10 where available) and a house-load profile it learns from your own history. That profile is the 90th percentile per quarter of the day over 14 days, so it plans for a busy house rather than an average one.
+- **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
+- **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
+- **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
+- **Limits export when the export price is low.** While the export price is at or below a threshold you set (0.02 per kWh by default), export is limited to 0 W, so surplus solar isn't paid away at negative prices. When the price rises, the limit goes back to normal (8000 W by default). This has its own switch.
+- **Full by morning before an expensive day.** When a day's peak price is at least twice the night price (adjustable), the battery is filled by 06:00 whatever the forecast says.
+- **No-discharge window.** If your inverter refuses to discharge at certain hours (for example a discharge schedule set in iSolarCloud), tell the planner and it plans around them.
+- **Main fuse.** The battery never charges from the grid beyond what the main fuse leaves after the car.
+- **Planned and past decisions exposed.** The plan (every quarter, and grouped into segments) and today's decisions, with the battery level at the start and end of each, are published as sensor attributes for dashboards.
+- **Robust writes.** A value written to the inverter is re-sent until the inverter reads it back, for up to 15 minutes. A value that has been confirmed is never re-sent, so your manual changes stay.
+- **Restarts.** It plans again as soon as prices, battery and load are available after a restart. A running charge is stored and carried on.
+- **Master switch.** One switch turns the whole integration off. It then stops planning, ends any charge it started and lifts its limits.
+
+## What you need
+
+- **An inverter integration.** For Sungrow hybrid inverters, use [Sungrow SHx Inverter Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant). It provides the EMS mode, forced charge/discharge command, forced power, battery max discharge power and export power limit entities the Sungrow adapter writes. Any other inverter works through the generic adapter if it has a forced-charge switch or select and a max discharge power number.
+- **A price integration that publishes a price list in its attributes.** For example [Strømligning](https://github.com/MTrab/stromligning) (Denmark: buy prices with tariffs, and sell prices once "Include sale prices for surplus production" is turned on in its options). Nord Pool (`raw_today`/`raw_tomorrow`) and Energi Data Service work too.
+- **A solar forecast integration.** For example [Helios](https://github.com/ReikanYsora/Helios) (its `forecast` attribute with p10), or Solcast, Forecast.Solar or Open-Meteo Solar Forecast. A forecast is optional: without one, the plan assumes no solar.
+- **A house load power sensor.** This is total consumption in W or kW. If it includes the EV charger, also give the charger's power sensor.
+- **A battery level sensor.** It must be in %, with either 0% = empty or 0% = reserve (Sungrow's `battery_level` counts from the reserve).
+
+## Installation
+
+1. In HACS, add this repository as a custom repository of type *Integration*, then install **Sungrow Battery Optimizer**. Alternatively, copy `custom_components/sungrow_battery_optimizer` into your `config/custom_components`.
+2. Restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration → Sungrow Battery Optimizer**.
+
+## Setup
+
+The setup flow has six steps. Everything can be changed later under **Configure**.
+
+| Step | Settings |
+| --- | --- |
+| Name and inverter | Sungrow or generic adapter |
+| Prices, solar and load | Buy price entities, sell price entities, solar forecast entities, house load, EV charger power, solar power |
+| Battery | Level sensor and its scale, stored-energy sensor, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
+| Planning | Wear cost, no-discharge window, main fuse, full-by-morning peak ratio and hour, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
+| Inverter entities | The entities the adapter writes, and the normal export limit |
+| Existing helpers | Optional helpers to keep up to date or follow (see below) |
+
+Measured on a Sungrow SH10RT with a 9.6 kWh battery: 94% charge efficiency. Discharge measured 88%; 95% is the default, which keeps the plan from holding the battery too eagerly. Standby draw is about 65 W.
+
+## Entities
+
+| Entity | What it shows |
+| --- | --- |
+| `switch.<name>_enabled` | Master switch. Off: nothing is planned or written, and the inverter is handed back. |
+| `switch.<name>_control` | Off (default) is shadow mode. On: the planner writes to the inverter. |
+| `switch.<name>_grid_charging` | Off: no grid charges start, and a running one stops. |
+| `switch.<name>_export_limiting_at_low_prices` | Limit export to 0 W while the export price is at or below the threshold. |
+| `sensor.<name>_current_action` | Self-consumption, charge from grid, hold, limited discharge, export solar or sell. The attributes give the reason, the discharge limit, whether export is limited and the battery level. |
+| `sensor.<name>_target_level` | Target of the running or next grid charge, on the reserve-relative scale. |
+| `sensor.<name>_next_charge_window` | Start of the next grid charge. The attributes give its end, target, power and maximum price, and every planned window. |
+| `sensor.<name>_plan` | When the plan was made. The attributes give every quarter (action, power, prices, battery level, solar, load), segments and guardrails. |
+| `sensor.<name>_decisions_today` | Number of decisions today. The attributes give `past` (each decision with its start, end, reason and level from/to) and `planned` (upcoming segments). |
+| `sensor.<name>_estimated_savings_vs_self_consumption` | Plan cost against plain self-consumption, over the planned hours. |
+| `sensor.<name>_discharge_limit` | The discharge limit for now. |
+
+### Dashboard entities
+
+Two more sensors have fixed entity IDs and carry the plan in a shape that is easy to use in dashboard cards (markdown, mushroom, plotly):
+
+| Entity | What it shows |
+| --- | --- |
+| `sensor.battery_grid_charge_plan` | State: number of planned grid charge windows. `windows`: `[{start, end, target_soc, power_w}]` (UTC ISO times), plus `controller` (`Optimiser` while Control is on, otherwise `Rules`). |
+| `sensor.battery_plan_summary` | State: what the battery does now, in plain English. `lines` (the next 24 hours), `past` (earlier today), `log`, `controller`, `planned_at`. |
+
+If another automation already publishes either entity ID, turn it off before you install, and restart Home Assistant once. Otherwise Home Assistant adds `_2` to the new one.
+
+### Existing helpers (optional)
+
+The **Existing helpers** step links the planner to helpers you may already have on a dashboard:
+
+- **Next charge start and end** (`input_datetime`) and **charge target** (`input_number`). While Control is on, they show the running or next grid charge, or `1970-01-01 00:00:00` and 0 when none is planned.
+- **Grid charging follows** an `input_boolean`. The Grid charging switch follows it and sets it.
+- **Control follows** an `input_select`. Control is on while it shows the option you choose (for example `Optimiser`), and the Control switch sets it.
+
+Large attributes (the plan's steps, decisions, windows, lines) are kept out of the recorder.
+
+## Services
+
+| Service | What it does |
+| --- | --- |
+| `sungrow_battery_optimizer.plan_now` | Plans again now and carries the plan out. |
+| `sungrow_battery_optimizer.enable_control` | Lets the planner drive the inverter. |
+| `sungrow_battery_optimizer.disable_control` | Back to shadow mode: ends a charge the planner started and lifts the discharge and export limits. |
+
+Each service takes an optional `config_entry_id`. Leave it empty to act on every planner.
+
+## Shadow mode
+
+With **Control** off, the planner does everything except write: it plans each quarter, decides when charges would start and stop, works out the discharge limit and export limit, and logs its decisions. Run it like that next to your current automations for a few days and compare. When you turn **Control** on, a charge the shadow plan is in the middle of goes out straight away. When you turn it off, a charge it started is stopped and the discharge limit goes back to full power.
+
+Only let one thing drive the inverter. If your own automations also set the EMS mode, the forced charge command or the discharge and export limits, turn those off before you turn on Control.
+
+## Adapters
+
+### Sungrow
+
+These are written through the [Sungrow SHx Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant) entities. You can change each entity id during setup.
+
+| Command | Writes |
+| --- | --- |
+| Start or change a grid charge | `select.ems_mode` → `Forced mode`, `select.battery_forced_charge_discharge` → `Forced charge`, `number.battery_forced_charge_discharge_power` → W |
+| Stop | `select.battery_forced_charge_discharge` → `Stop (default)`, `select.ems_mode` → `Self-consumption mode (default)`, forced power → 0 |
+| Discharge limit | `number.battery_max_discharge_power` → W (10 W holds the battery) |
+| Export limit | `number.export_power_limit` → 0 and `switch.export_power_limit` on; lifted by setting the number back to the normal limit (8000 W by default) and turning the switch off |
+
+### Generic
+
+Pick these entities yourself:
+
+- a **forced charge** switch or input boolean (on/off), or a select (with the option that charges and the option that stops);
+- an optional **charge power** number in W;
+- a **max discharge power** number in W;
+- optionally, an **export power limit** number in W (set to 0, then back to the value you give) and/or an export limit switch.
+
+## How the plan works
+
+Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. It then searches all battery levels in 0.1 kWh steps for the cheapest path, within the power limits, the reserve, the no-discharge window, the main fuse and the full-by-morning guardrail. It never plans selling from the battery.
+
+Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency. A quarter whose house load is below one level step is held rather than covered from the battery when that energy would only be bought back later.
+
+The planner has driven a 9.6 kWh Sungrow battery since December 2026.
+
+## Development
+
+```bash
+uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements_test.txt
+.venv/bin/pytest
+```
+
+## License
+
+MIT

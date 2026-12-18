@@ -1,0 +1,371 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sungrow Battery Optimizer",
+        "description": "Plans when to charge the home battery from the grid and how far to let it discharge, from electricity prices, the solar forecast and the house's own load. It starts in shadow mode: it only plans and publishes until you turn on Control.",
+        "data": {
+          "name": "Name",
+          "adapter": "Inverter"
+        }
+      },
+      "sources": {
+        "title": "Prices, solar and load",
+        "data": {
+          "buy_price_entities": "Buy price entities",
+          "sell_price_entities": "Sell (export) price entities",
+          "solar_forecast_entities": "Solar forecast entities",
+          "house_load_entity": "House load power",
+          "ev_power_entity": "EV charger power",
+          "solar_power_entity": "Solar power"
+        },
+        "data_description": {
+          "buy_price_entities": "Entities whose attributes list the prices per quarter or hour (e.g. Strømligning `prices`, Nord Pool `raw_today`/`raw_tomorrow`). Add tomorrow's entity too if it is separate.",
+          "sell_price_entities": "Same formats. Quarters without a sell price count as 0, so exporting never looks better than storing.",
+          "solar_forecast_entities": "Helios, Solcast (today and tomorrow), Forecast.Solar or Open-Meteo Solar Forecast. A p10 forecast is used as is; others are scaled by the solar safety factor.",
+          "house_load_entity": "Total house consumption in W or kW. If it includes the EV charger, also set the EV charger power below and it is subtracted.",
+          "ev_power_entity": "Optional. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
+          "solar_power_entity": "Optional. Solar production now, for the logged EV cap."
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "data": {
+          "battery_level_entity": "Battery level",
+          "battery_level_scale": "Battery level scale",
+          "battery_energy_entity": "Stored energy",
+          "capacity_kwh": "Capacity",
+          "capacity_entity": "Capacity sensor",
+          "reserve_pct": "Reserve (minimum level)",
+          "max_charge_kw": "Max charge power",
+          "max_discharge_kw": "Max discharge power",
+          "min_charge_w": "Lowest grid charge power",
+          "charge_efficiency": "Charge efficiency",
+          "discharge_efficiency": "Discharge efficiency"
+        },
+        "data_description": {
+          "battery_level_entity": "Charge targets are compared with this sensor.",
+          "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve).",
+          "battery_energy_entity": "Optional, kWh. Without it, the energy is worked out from the level and capacity.",
+          "capacity_entity": "Optional, kWh: overrides the capacity above when available.",
+          "reserve_pct": "Share of the capacity the inverter never discharges.",
+          "min_charge_w": "Grid charges are sent at no less than this.",
+          "charge_efficiency": "Grid to battery (0.94 measured on a Sungrow SH10RT).",
+          "discharge_efficiency": "Battery to house."
+        }
+      },
+      "planning": {
+        "title": "Planning",
+        "data": {
+          "wear_cost_per_kwh": "Wear cost per kWh",
+          "no_discharge_from": "No discharge from",
+          "no_discharge_to": "No discharge until",
+          "main_fuse_kw": "Main fuse limit",
+          "full_charge_peak_ratio": "Full-by-morning peak ratio",
+          "night_end_hour": "Morning hour",
+          "solar_safety_factor": "Solar safety factor",
+          "load_percentile": "House load percentile",
+          "fallback_load_kw": "House load while learning",
+          "ev_threshold_w": "EV threshold",
+          "export_limit_below_price": "Limit export at or below this export price"
+        },
+        "data_description": {
+          "wear_cost_per_kwh": "Cost of each kWh taken out of the battery, so it doesn't cycle for tiny price differences (currency per kWh).",
+          "no_discharge_from": "Optional window when the inverter won't discharge the battery (set outside Home Assistant, such as iSolarCloud's discharge schedule). Leave both empty if there is none. Wraps past midnight.",
+          "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
+          "full_charge_peak_ratio": "When a day's most expensive quarter after the morning hour costs at least this many times the cheapest quarter before it, the battery must be full at the morning hour. 0 turns it off.",
+          "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
+          "load_percentile": "Plans for a busier than usual house: a shortfall at peak prices costs more than spare charge. 50 is the median.",
+          "fallback_load_kw": "Used for quarters of the day with under 3 days of history.",
+          "ev_threshold_w": "The car counts as charging above this.",
+          "export_limit_below_price": "While the Export limiting switch is on and the export price (from the sell price entities) is at or below this, in your currency per kWh, export is limited to 0 W. 0.02 by default."
+        }
+      },
+      "inverter": {
+        "title": "Inverter entities",
+        "description": "The entities written once Control is on.",
+        "data": {
+          "ems_mode_entity": "EMS mode",
+          "forced_cmd_entity": "Battery forced charge/discharge command",
+          "forced_power_entity": "Battery forced charge/discharge power",
+          "max_discharge_entity": "Max discharge power",
+          "charge_entity": "Forced charge switch or select",
+          "charge_option": "Select option that charges",
+          "idle_option": "Select option that stops charging",
+          "charge_power_entity": "Charge power",
+          "export_limit_switch_entity": "Export power limit switch",
+          "export_limit_entity": "Export power limit",
+          "export_normal_w": "Export limit when not limiting"
+        },
+        "data_description": {
+          "charge_option": "Only for a select.",
+          "idle_option": "Only for a select.",
+          "charge_power_entity": "Optional: a number in W.",
+          "max_discharge_entity": "A number in W. 10 W holds the battery.",
+          "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
+          "export_normal_w": "What the export limit number goes back to when export isn't limited (8000 W by default).",
+          "export_limit_switch_entity": "Optional: turned on while export is limited."
+        }
+      },
+      "helpers": {
+        "title": "Existing helpers (optional)",
+        "description": "Keep existing dashboards and helpers working: the planner can keep next-charge helpers up to date and follow your own switches.",
+        "data": {
+          "next_charge_start_helper": "Next charge start helper",
+          "next_charge_end_helper": "Next charge end helper",
+          "target_level_helper": "Charge target helper",
+          "grid_charging_entity": "Grid charging follows",
+          "control_entity": "Control follows",
+          "control_on_option": "Option that means Control on",
+          "control_off_option": "Option that means Control off"
+        },
+        "data_description": {
+          "next_charge_start_helper": "Optional input_datetime set to the running or next grid charge's start (1970-01-01 00:00:00 when there is none). Written only while Control is on.",
+          "next_charge_end_helper": "Optional input_datetime for its end.",
+          "target_level_helper": "Optional input_number for its target level.",
+          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.charge_from_grid_automation): the Grid charging switch follows it and sets it.",
+          "control_entity": "Optional input_select (e.g. input_select.battery_controller): Control is on while it shows the option below, and the Control switch sets it.",
+          "control_on_option": "For example Optimiser.",
+          "control_off_option": "For example Rules."
+        }
+      }
+    },
+    "error": {
+      "no_prices": "None of these entities has a price list in its attributes.",
+      "reserve_too_high": "The reserve must be below 100%.",
+      "options_needed": "A select needs both the charging option and the stop option."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Prices, solar and load",
+        "data": {
+          "buy_price_entities": "Buy price entities",
+          "sell_price_entities": "Sell (export) price entities",
+          "solar_forecast_entities": "Solar forecast entities",
+          "house_load_entity": "House load power",
+          "ev_power_entity": "EV charger power",
+          "solar_power_entity": "Solar power"
+        },
+        "data_description": {
+          "buy_price_entities": "Entities whose attributes list the prices per quarter or hour (e.g. Strømligning `prices`, Nord Pool `raw_today`/`raw_tomorrow`). Add tomorrow's entity too if it is separate.",
+          "sell_price_entities": "Same formats. Quarters without a sell price count as 0, so exporting never looks better than storing.",
+          "solar_forecast_entities": "Helios, Solcast (today and tomorrow), Forecast.Solar or Open-Meteo Solar Forecast. A p10 forecast is used as is; others are scaled by the solar safety factor.",
+          "house_load_entity": "Total house consumption in W or kW. If it includes the EV charger, also set the EV charger power below and it is subtracted.",
+          "ev_power_entity": "Optional. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
+          "solar_power_entity": "Optional. Solar production now, for the logged EV cap."
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "data": {
+          "battery_level_entity": "Battery level",
+          "battery_level_scale": "Battery level scale",
+          "battery_energy_entity": "Stored energy",
+          "capacity_kwh": "Capacity",
+          "capacity_entity": "Capacity sensor",
+          "reserve_pct": "Reserve (minimum level)",
+          "max_charge_kw": "Max charge power",
+          "max_discharge_kw": "Max discharge power",
+          "min_charge_w": "Lowest grid charge power",
+          "charge_efficiency": "Charge efficiency",
+          "discharge_efficiency": "Discharge efficiency"
+        },
+        "data_description": {
+          "battery_level_entity": "Charge targets are compared with this sensor.",
+          "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve).",
+          "battery_energy_entity": "Optional, kWh. Without it, the energy is worked out from the level and capacity.",
+          "capacity_entity": "Optional, kWh: overrides the capacity above when available.",
+          "reserve_pct": "Share of the capacity the inverter never discharges.",
+          "min_charge_w": "Grid charges are sent at no less than this.",
+          "charge_efficiency": "Grid to battery (0.94 measured on a Sungrow SH10RT).",
+          "discharge_efficiency": "Battery to house."
+        }
+      },
+      "planning": {
+        "title": "Planning",
+        "data": {
+          "wear_cost_per_kwh": "Wear cost per kWh",
+          "no_discharge_from": "No discharge from",
+          "no_discharge_to": "No discharge until",
+          "main_fuse_kw": "Main fuse limit",
+          "full_charge_peak_ratio": "Full-by-morning peak ratio",
+          "night_end_hour": "Morning hour",
+          "solar_safety_factor": "Solar safety factor",
+          "load_percentile": "House load percentile",
+          "fallback_load_kw": "House load while learning",
+          "ev_threshold_w": "EV threshold",
+          "export_limit_below_price": "Limit export at or below this export price"
+        },
+        "data_description": {
+          "wear_cost_per_kwh": "Cost of each kWh taken out of the battery, so it doesn't cycle for tiny price differences (currency per kWh).",
+          "no_discharge_from": "Optional window when the inverter won't discharge the battery (set outside Home Assistant, such as iSolarCloud's discharge schedule). Leave both empty if there is none. Wraps past midnight.",
+          "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
+          "full_charge_peak_ratio": "When a day's most expensive quarter after the morning hour costs at least this many times the cheapest quarter before it, the battery must be full at the morning hour. 0 turns it off.",
+          "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
+          "load_percentile": "Plans for a busier than usual house: a shortfall at peak prices costs more than spare charge. 50 is the median.",
+          "fallback_load_kw": "Used for quarters of the day with under 3 days of history.",
+          "ev_threshold_w": "The car counts as charging above this.",
+          "export_limit_below_price": "While the Export limiting switch is on and the export price (from the sell price entities) is at or below this, in your currency per kWh, export is limited to 0 W. 0.02 by default."
+        }
+      },
+      "inverter": {
+        "title": "Inverter entities",
+        "data": {
+          "ems_mode_entity": "EMS mode",
+          "forced_cmd_entity": "Battery forced charge/discharge command",
+          "forced_power_entity": "Battery forced charge/discharge power",
+          "max_discharge_entity": "Max discharge power",
+          "charge_entity": "Forced charge switch or select",
+          "charge_option": "Select option that charges",
+          "idle_option": "Select option that stops charging",
+          "charge_power_entity": "Charge power",
+          "export_limit_switch_entity": "Export power limit switch",
+          "export_limit_entity": "Export power limit",
+          "export_normal_w": "Export limit when not limiting"
+        },
+        "data_description": {
+          "charge_option": "Only for a select.",
+          "idle_option": "Only for a select.",
+          "charge_power_entity": "Optional: a number in W.",
+          "max_discharge_entity": "A number in W. 10 W holds the battery.",
+          "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
+          "export_normal_w": "What the export limit number goes back to when export isn't limited (8000 W by default).",
+          "export_limit_switch_entity": "Optional: turned on while export is limited."
+        }
+      },
+      "helpers": {
+        "title": "Existing helpers (optional)",
+        "description": "Keep existing dashboards and helpers working: the planner can keep next-charge helpers up to date and follow your own switches.",
+        "data": {
+          "next_charge_start_helper": "Next charge start helper",
+          "next_charge_end_helper": "Next charge end helper",
+          "target_level_helper": "Charge target helper",
+          "grid_charging_entity": "Grid charging follows",
+          "control_entity": "Control follows",
+          "control_on_option": "Option that means Control on",
+          "control_off_option": "Option that means Control off"
+        },
+        "data_description": {
+          "next_charge_start_helper": "Optional input_datetime set to the running or next grid charge's start (1970-01-01 00:00:00 when there is none). Written only while Control is on.",
+          "next_charge_end_helper": "Optional input_datetime for its end.",
+          "target_level_helper": "Optional input_number for its target level.",
+          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.charge_from_grid_automation): the Grid charging switch follows it and sets it.",
+          "control_entity": "Optional input_select (e.g. input_select.battery_controller): Control is on while it shows the option below, and the Control switch sets it.",
+          "control_on_option": "For example Optimiser.",
+          "control_off_option": "For example Rules."
+        }
+      }
+    },
+    "error": {
+      "no_prices": "None of these entities has a price list in its attributes.",
+      "reserve_too_high": "The reserve must be below 100%.",
+      "options_needed": "A select needs both the charging option and the stop option."
+    }
+  },
+  "selector": {
+    "adapter": {
+      "options": {
+        "sungrow": "Sungrow (SHx Modbus)",
+        "generic": "Generic (pick the entities)"
+      }
+    },
+    "level_scale": {
+      "options": {
+        "absolute": "0% = empty",
+        "usable": "0% = reserve"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "current_action": {
+        "name": "Current action",
+        "state": {
+          "self": "Self-consumption",
+          "charge": "Charge from grid",
+          "hold": "Hold",
+          "limit": "Limited discharge",
+          "export": "Export solar",
+          "sell": "Sell from battery"
+        }
+      },
+      "target_level": {
+        "name": "Target level"
+      },
+      "next_charge_window": {
+        "name": "Next charge window"
+      },
+      "plan": {
+        "name": "Plan"
+      },
+      "estimated_savings": {
+        "name": "Estimated savings vs self-consumption"
+      },
+      "discharge_limit": {
+        "name": "Discharge limit"
+      },
+      "decisions": {
+        "name": "Decisions today"
+      },
+      "grid_charge_plan": {
+        "name": "Grid charge plan"
+      },
+      "plan_summary": {
+        "name": "Plan summary"
+      }
+    },
+    "switch": {
+      "control": {
+        "name": "Control"
+      },
+      "grid_charging": {
+        "name": "Grid charging"
+      },
+      "enabled": {
+        "name": "Enabled"
+      },
+      "export_limiting": {
+        "name": "Export limiting at low prices"
+      }
+    }
+  },
+  "services": {
+    "plan_now": {
+      "name": "Plan now",
+      "description": "Plans again now and carries the plan out.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Planner",
+          "description": "Leave empty for all planners."
+        }
+      }
+    },
+    "enable_control": {
+      "name": "Enable control",
+      "description": "Lets the planner drive the inverter.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Planner",
+          "description": "Leave empty for all planners."
+        }
+      }
+    },
+    "disable_control": {
+      "name": "Disable control",
+      "description": "Back to shadow mode: ends a charge the planner started and lifts the discharge limit.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Planner",
+          "description": "Leave empty for all planners."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_entry": {
+      "message": "No loaded Sungrow Battery Optimizer with entry ID {entry_id}."
+    }
+  }
+}

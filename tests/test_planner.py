@@ -1,0 +1,96 @@
+"""Planner: ports of the optimiser node tests on what it stores for the executor."""
+
+from __future__ import annotations
+
+from datetime import time
+import math
+
+from custom_components.sungrow_battery_optimizer.optimizer import QUARTER_MS
+from custom_components.sungrow_battery_optimizer.planner import (
+    PlannerInputs,
+    PlannerSettings,
+    build_quarters,
+    in_window,
+    make_plan,
+)
+
+from .helpers import TZ, local_ms
+
+SETTINGS = PlannerSettings(
+    capacity_kwh=9.6,
+    reserve_pct=10,
+    max_charge_kw=4.5,
+    max_discharge_kw=4.5,
+    main_fuse_kw=24.15,
+    no_discharge_from=time(10),
+    no_discharge_to=time(16),
+)
+
+
+def prices(now, fn, hours=30):
+    return {now + i * QUARTER_MS: fn(i / 4) for i in range(hours * 4)}
+
+
+def inputs(now, buy, **kw):
+    base = {"now": now, "soc_kwh": 2.0, "buy": buy, "load_profile": [0.25] * 96, "house_w": 1000}
+    base.update(kw)
+    return PlannerInputs(**base)
+
+
+def test_stores_charge_windows_and_discharge_limits():
+    now = local_ms(2026, 11, 28, 1, 0)
+    buy = prices(now, lambda h: 1.0 if h < 4 else 4.0 if h < 20 else 1.5)
+    plan = make_plan(inputs(now, buy), SETTINGS, TZ)
+    assert plan is not None and plan.t == now
+    assert plan.charges, "the 06:00 guardrail needs a night charge"
+    w = plan.charges[0]
+    assert now <= w.start < w.end <= local_ms(2026, 11, 28, 6, 0)
+    assert w.target_level == 100
+    assert 1000 <= w.power_w <= 4500
+    assert len(plan.discharge) == 8
+    assert plan.discharge[0].start == now
+    assert plan.savings > 0
+
+
+def test_partial_charge_target_is_on_reserve_relative_scale():
+    now = local_ms(2026, 11, 28, 1, 0)
+    buy = prices(now, lambda h: 1.5 if h < 1 else 2.6 if h < 12 else 1.5)
+    plan = make_plan(inputs(now, buy), PlannerSettings(**{**SETTINGS.__dict__, "full_charge_peak_ratio": None}), TZ)
+    w = plan.charges[0]
+    end_kwh = next(s for s in plan.result.steps if s.start == w.end - QUARTER_MS).soc_end_kwh
+    assert 2 < end_kwh < 9.6
+    assert w.target_level == math.ceil((end_kwh - 0.96) / 8.64 * 100 - 1e-9)
+
+
+def test_ev_cap_is_reported_but_not_stored():
+    now = local_ms(2026, 11, 28, 18, 0)
+    buy = prices(now, lambda h: 4.0 if h < 3 else 1.0)
+    plan = make_plan(inputs(now, buy, soc_kwh=9.6, ev_w=11000, house_w=1260), SETTINGS, TZ)
+    assert plan.ev_capped and plan.max_discharge_w < 4500
+    assert plan.discharge[0].max_discharge_w == plan.idle_max_discharge_w == 4500
+
+
+def test_main_fuse_caps_the_current_quarter():
+    now = local_ms(2026, 11, 28, 1, 0)
+    qs = build_quarters(inputs(now, prices(now, lambda h: 1.0), ev_w=22000), SETTINGS, TZ)
+    assert math.isclose(qs[0].max_import_kwh, (24.15 - 22) * 0.25)
+    assert qs[1].max_import_kwh is None
+    assert qs[0].load_kwh == 0.25
+
+
+def test_no_discharge_window_and_wraparound():
+    assert in_window(local_ms(2026, 12, 10, 10, 0), TZ, time(10), time(16))
+    assert not in_window(local_ms(2026, 12, 10, 16, 0), TZ, time(10), time(16))
+    assert in_window(local_ms(2026, 12, 10, 23, 0), TZ, time(22), time(6))
+    assert in_window(local_ms(2026, 12, 10, 5, 45), TZ, time(22), time(6))
+    assert not in_window(local_ms(2026, 12, 10, 12, 0), TZ, None, None)
+    now = local_ms(2026, 12, 10, 9, 0)
+    qs = build_quarters(inputs(now, prices(now, lambda h: 2.0, hours=8)), SETTINGS, TZ)
+    assert [q.no_discharge for q in qs[3:5]] == [False, True]
+
+
+def test_hourly_prices_cover_four_quarters_and_skip_without_prices():
+    now = local_ms(2026, 11, 28, 1, 0)
+    hourly = {now + i * 3600000: 2.0 for i in range(5)}
+    assert len(build_quarters(inputs(now, hourly), SETTINGS, TZ)) == 20
+    assert make_plan(inputs(now, {now + 2 * QUARTER_MS: 2.0}), SETTINGS, TZ) is None, "no price for now"

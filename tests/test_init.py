@@ -1,0 +1,314 @@
+"""The integration in Home Assistant: setup, shadow mode, control and the switches."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+from custom_components.sungrow_battery_optimizer.const import (
+    CONF_ADAPTER,
+    CONF_BUY_PRICE_ENTITIES,
+    CONF_CAPACITY_KWH,
+    CONF_EV_POWER_ENTITY,
+    CONF_HOUSE_LOAD_ENTITY,
+    CONF_LEVEL_ENTITY,
+    CONF_LEVEL_SCALE,
+    CONF_MAX_CHARGE_KW,
+    CONF_MAX_DISCHARGE_KW,
+    CONF_SELL_PRICE_ENTITIES,
+    DOMAIN,
+)
+
+NOW = datetime(2026, 12, 10, 1, 0, tzinfo=dt_util.UTC)  # 02:00 in Copenhagen
+
+
+def _prices(start: datetime, fn, hours: int = 24) -> list[dict]:
+    return [
+        {
+            "start": (start + timedelta(minutes=15 * i)).isoformat(),
+            "end": (start + timedelta(minutes=15 * (i + 1))).isoformat(),
+            "price": fn(i / 4),
+        }
+        for i in range(hours * 4)
+    ]
+
+
+@pytest.fixture
+async def hass_tz(hass: HomeAssistant, freezer):
+    """Copenhagen time, 02:00."""
+    await hass.config.async_set_time_zone("Europe/Copenhagen")
+    freezer.move_to(NOW)
+    return hass
+
+
+def set_states(hass: HomeAssistant, *, level: float = 30, ev_w: float = 0, sell: float = 0.5, buy=None):
+    start = NOW.replace(minute=0)
+    hass.states.async_set("sensor.price", "2.0", {"prices": _prices(start, buy or (lambda h: 1.0 if h < 3 else 4.0))})
+    hass.states.async_set("sensor.sell", "0.5", {"prices": _prices(start, lambda h: sell)})
+    hass.states.async_set("sensor.battery_level", str(level), {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.load_power", "800", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.ev_power", str(ev_w), {"unit_of_measurement": "W"})
+    hass.states.async_set("select.ems_mode", "Self-consumption mode (default)")
+    hass.states.async_set("select.battery_forced_charge_discharge", "Stop (default)")
+    hass.states.async_set("number.battery_forced_charge_discharge_power", "0")
+    hass.states.async_set("number.battery_max_discharge_power", "4500")
+    hass.states.async_set("switch.export_power_limit", "off")
+    hass.states.async_set("number.export_power_limit", "8000")
+
+
+OPTIONS = {
+    CONF_ADAPTER: "sungrow",
+    CONF_BUY_PRICE_ENTITIES: ["sensor.price"],
+    CONF_SELL_PRICE_ENTITIES: ["sensor.sell"],
+    CONF_HOUSE_LOAD_ENTITY: "sensor.load_power",
+    CONF_EV_POWER_ENTITY: "sensor.ev_power",
+    CONF_LEVEL_ENTITY: "sensor.battery_level",
+    CONF_LEVEL_SCALE: "usable",
+    CONF_CAPACITY_KWH: 9.6,
+    CONF_MAX_CHARGE_KW: 4.5,
+    CONF_MAX_DISCHARGE_KW: 4.5,
+}
+
+
+@pytest.fixture
+def calls(hass: HomeAssistant):
+    """Record the inverter writes."""
+    return {
+        "select": async_mock_service(hass, "select", "select_option"),
+        "number": async_mock_service(hass, "number", "set_value"),
+        "on": async_mock_service(hass, "switch", "turn_on"),
+        "off": async_mock_service(hass, "switch", "turn_off"),
+    }
+
+
+def writes(calls) -> list[tuple]:
+    out = []
+    for c in calls["select"]:
+        out.append((c.data["entity_id"], c.data["option"]))
+    for c in calls["number"]:
+        out.append((c.data["entity_id"], c.data["value"]))
+    for c in calls["on"]:
+        out.append((c.data["entity_id"], "on"))
+    for c in calls["off"]:
+        out.append((c.data["entity_id"], "off"))
+    return out
+
+
+async def setup(hass: HomeAssistant) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN, title="Battery", data={}, options=OPTIONS)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_plans_in_shadow_mode_without_writing(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    await setup(hass)
+    assert hass.states.get("switch.battery_control").state == "off"
+    assert hass.states.get("switch.battery_enabled").state == "on"
+    action = hass.states.get("sensor.battery_current_action")
+    assert action.state == "charge", action.attributes
+    assert int(hass.states.get("sensor.battery_target_level").state) > 30, "the first night window's target"
+    nxt = hass.states.get("sensor.battery_next_charge_window")
+    assert nxt.attributes["windows"]
+    plan = hass.states.get("sensor.battery_plan")
+    assert plan.attributes["steps"]
+    assert float(hass.states.get("sensor.battery_estimated_savings_vs_self_consumption").state) > 0
+    assert hass.states.get("sensor.battery_decisions_today").attributes["past"][0]["action"] == "charge"
+    assert writes(calls) == [], "shadow mode writes nothing"
+
+
+async def test_control_starts_charge_and_hands_back(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    await setup(hass)
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    await hass.async_block_till_done()
+    w = writes(calls)
+    assert ("select.ems_mode", "Forced mode") in w
+    assert ("select.battery_forced_charge_discharge", "Forced charge") in w
+    assert ("number.battery_max_discharge_power", 10) in w
+    assert any(e == "number.battery_forced_charge_discharge_power" and v >= 1000 for e, v in w)
+    for c in calls.values():
+        c.clear()
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.battery_control"}, blocking=True)
+    w = writes(calls)
+    assert ("select.battery_forced_charge_discharge", "Stop (default)") in w
+    assert ("select.ems_mode", "Self-consumption mode (default)") in w
+    assert ("number.battery_max_discharge_power", 4500) in w
+
+
+async def test_charge_stops_when_level_reaches_target(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    await setup(hass)
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    for c in calls.values():
+        c.clear()
+    hass.states.async_set("sensor.battery_level", "100", {"unit_of_measurement": "%"})
+    await hass.async_block_till_done()
+    assert ("select.battery_forced_charge_discharge", "Stop (default)") in writes(calls)
+
+
+async def test_charging_car_holds_the_battery(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass, level=100, buy=lambda h: 4.0 if h < 6 else 1.0)
+    await setup(hass)
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    assert ("number.battery_max_discharge_power", 4500) in writes(calls), "evening: the battery covers the house"
+    for c in calls.values():
+        c.clear()
+    hass.states.async_set("sensor.ev_power", "7000", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert ("number.battery_max_discharge_power", 10) in writes(calls)
+    assert hass.states.get("sensor.battery_discharge_limit").state == "10"
+
+
+async def test_export_limited_at_low_export_price_whatever_the_battery(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass, level=50, sell=-0.1, buy=lambda h: 4.0)
+    await setup(hass)
+    # The integration's own switches load the switch domain, whose services replace the mocks.
+    calls["on"] = async_mock_service(hass, "switch", "turn_on")
+    calls["off"] = async_mock_service(hass, "switch", "turn_off")
+    assert hass.states.get("sensor.battery_current_action").attributes["export_limited"] is True
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    w = writes(calls)
+    assert ("number.export_power_limit", 0) in w and ("switch.export_power_limit", "on") in w
+    for c in calls.values():
+        c.clear()
+    await hass.config_entries.async_entries(DOMAIN)[0].runtime_data.async_set_export_limiting(False)
+    w = writes(calls)
+    assert ("switch.export_power_limit", "off") in w and ("number.export_power_limit", 8000) in w
+
+
+async def test_export_not_limited_above_threshold_and_not_resent(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass, sell=0.5)
+    await setup(hass)
+    calls["on"] = async_mock_service(hass, "switch", "turn_on")
+    calls["off"] = async_mock_service(hass, "switch", "turn_off")
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    assert hass.states.get("sensor.battery_current_action").attributes["export_limited"] is False
+    w = writes(calls)
+    assert ("number.export_power_limit", 8000) in w and ("switch.export_power_limit", "off") in w, "sent once"
+    for c in calls.values():
+        c.clear()
+    await hass.config_entries.async_entries(DOMAIN)[0].runtime_data.async_execute()
+    assert not any(e.endswith("export_power_limit") for e, _ in writes(calls)), "confirmed values aren't re-sent"
+
+
+async def test_master_switch_stops_everything(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    await setup(hass)
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    for c in calls.values():
+        c.clear()
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.battery_enabled"}, blocking=True)
+    w = writes(calls)
+    assert ("select.battery_forced_charge_discharge", "Stop (default)") in w
+    assert hass.states.get("sensor.battery_current_action").state == "unknown"
+    for c in calls.values():
+        c.clear()
+    await hass.services.async_call(DOMAIN, "plan_now", {}, blocking=True)
+    assert writes(calls) == []
+    assert hass.states.get("sensor.battery_current_action").state == "unknown"
+
+
+async def test_waits_for_inputs_after_a_restart(hass_tz, calls):
+    hass = hass_tz
+    await setup(hass)
+    assert hass.states.get("sensor.battery_plan").state == "unknown"
+    set_states(hass)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await entry.runtime_data._restart_check(dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.battery_plan").state != "unknown"
+
+
+async def test_charge_survives_a_reload(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    entry = await setup(hass)
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.charge is not None
+    assert hass.states.get("switch.battery_control").state == "on"
+
+
+async def test_unload(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    entry = await setup(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_publishes_node_red_compatible_sensors(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    await setup(hass)
+    plan = hass.states.get("sensor.battery_grid_charge_plan")
+    assert int(plan.state) == len(plan.attributes["windows"]) > 0
+    w = plan.attributes["windows"][0]
+    assert set(w) == {"start", "end", "target_soc", "power_w"}
+    assert w["start"].endswith("Z")
+    assert plan.attributes["controller"] == "Rules", "shadow mode reads as the rules in charge"
+    summary = hass.states.get("sensor.battery_plan_summary")
+    assert summary.state.startswith("Charge from the grid")
+    assert summary.state.endswith("(plan only: the rules control the battery)")
+    assert summary.attributes["lines"][0].startswith("Now–")
+    assert {"lines", "past", "log", "controller", "planned_at"} <= set(summary.attributes)
+
+
+async def test_follows_and_updates_existing_helpers(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    hass.states.async_set("input_select.battery_controller", "Rules")
+    hass.states.async_set("input_boolean.charge_from_grid_automation", "on")
+    datetimes = async_mock_service(hass, "input_datetime", "set_datetime")
+    numbers = async_mock_service(hass, "input_number", "set_value")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Battery",
+        data={},
+        options={
+            **OPTIONS,
+            "next_charge_start_helper": "input_datetime.next_charge_from_grid",
+            "next_charge_end_helper": "input_datetime.next_charge_from_grid_end",
+            "target_level_helper": "input_number.target_soc",
+            "grid_charging_entity": "input_boolean.charge_from_grid_automation",
+            "control_entity": "input_select.battery_controller",
+            "control_on_option": "Optimiser",
+            "control_off_option": "Rules",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.battery_control").state == "off"
+    assert datetimes == [], "helpers are left alone in shadow mode"
+
+    hass.states.async_set("input_select.battery_controller", "Optimiser")
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.battery_control").state == "on"
+    assert ("select.battery_forced_charge_discharge", "Forced charge") in writes(calls)
+    assert {c.data["entity_id"] for c in datetimes} == {
+        "input_datetime.next_charge_from_grid",
+        "input_datetime.next_charge_from_grid_end",
+    }
+    start = next(c for c in datetimes if c.data["entity_id"].endswith("grid")).data["datetime"]
+    assert start.startswith("2026-12-10 02:")
+    assert numbers[0].data == {"entity_id": "input_number.target_soc", "value": entry.runtime_data.charge.target_level}
+
+    hass.states.async_set("input_boolean.charge_from_grid_automation", "off")
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.battery_grid_charging").state == "off"
+    assert ("select.battery_forced_charge_discharge", "Stop (default)") in writes(calls)

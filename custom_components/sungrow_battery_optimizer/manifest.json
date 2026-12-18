@@ -1,0 +1,13 @@
+{
+  "domain": "sungrow_battery_optimizer",
+  "name": "Sungrow Battery Optimizer",
+  "after_dependencies": ["recorder"],
+  "codeowners": ["@tristangrichard"],
+  "config_flow": true,
+  "documentation": "https://github.com/tristangrichard/ha-sungrow-battery-optimizer",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/tristangrichard/ha-sungrow-battery-optimizer/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
