@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from functools import partial
@@ -161,6 +161,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._replan_tried: int | None = None
         self._ev_charging: bool | None = None
         self._unsubs: list[Any] = []
+        self._unsub_started: Callable[[], None] | None = None
         currency = hass.config.currency
         self.describer = Describer(
             self.tz,
@@ -320,13 +321,16 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         if self.hass.state is CoreState.running:
             self.hass.async_create_task(self._restart_check(dt_util.utcnow()))
         else:
-            self._unsubs.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self._started))
+            self._unsub_started = self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self._started)
 
     async def async_shutdown(self) -> None:
         """Stop timers and save."""
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        if self._unsub_started:
+            self._unsub_started()
+            self._unsub_started = None
         await self._async_save_state()
         if self.tracks_savings:
             await self._savings_store.async_save(self.savings.as_dict())
@@ -336,6 +340,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         return self.snapshot
 
     async def _started(self, _event: Event) -> None:
+        self._unsub_started = None  # a one-time listener is gone once it has fired
         await self._restart_check(dt_util.utcnow())
 
     async def _async_save_state(self) -> None:

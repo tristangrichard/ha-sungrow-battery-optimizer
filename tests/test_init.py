@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
@@ -377,3 +378,30 @@ async def test_counts_savings_in_shadow_mode_and_after_a_reload(hass_tz, calls, 
     assert year.attributes["last_reset"] == "2026-01-01T00:00:00+01:00"
     assert today.attributes["last_reset"] == "2026-12-10T00:00:00+01:00"
     assert writes(calls) == []
+
+
+async def test_reload_after_startup_logs_no_error(hass_tz, calls, caplog):
+    hass = hass_tz
+    set_states(hass)
+    hass.set_state(CoreState.starting)
+    entry = await setup(hass)
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.battery_plan").state != "unknown", "plans once Home Assistant has started"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "Unable to remove unknown job listener" not in caplog.text
+
+
+async def test_unload_before_startup_finishes(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    hass.set_state(CoreState.starting)
+    entry = await setup(hass)
+    coordinator = entry.runtime_data
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert coordinator.snapshot.plan is None, "the listener is gone"
