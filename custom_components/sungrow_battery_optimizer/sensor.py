@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -158,6 +158,27 @@ def _savings_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
     }
 
 
+def _total_saved_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
+    x = c.savings
+    known = x.delivered_kwh > 0
+    return {
+        "delivered_kwh": round(x.delivered_kwh, 2),
+        "average_price_avoided": round(x.avoided / x.delivered_kwh, 3) if known else None,
+        "average_cost": round(x.cost / x.delivered_kwh, 3) if known else None,
+        "stored_cost_per_kwh": round(x.cost_per_kwh, 3) if x.cost_per_kwh is not None else None,
+        "uncounted_stored_kwh": round(x.unknown_kwh, 2),
+        "wear_cost": round(x.wear, 2),
+        "since": _iso(x.since),
+    }
+
+
+def _period_start(c: PlannerCoordinator, **first: int) -> datetime | None:
+    """Local midnight of the ledger's day, or of the first day of its month or year."""
+    if not c.savings.day:
+        return None
+    return dt_util.start_of_local_day(date.fromisoformat(c.savings.day).replace(**first))
+
+
 def _decision_count(c: PlannerCoordinator, s: Snapshot) -> int:
     return len(s.decisions)
 
@@ -195,6 +216,7 @@ class PlannerSensorDescription(SensorEntityDescription):
 
     value: Callable[[PlannerCoordinator, Snapshot], Any]
     attrs: Callable[[PlannerCoordinator, Snapshot], dict[str, Any]] | None = None
+    last_reset: Callable[[PlannerCoordinator], datetime | None] | None = None
 
 
 SENSORS = (
@@ -245,6 +267,43 @@ SENSORS = (
 )
 
 
+# Only with a battery power sensor. They can fall: energy used for less than it cost is a loss.
+SAVINGS_SENSORS = (
+    PlannerSensorDescription(
+        key="total_saved",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        value=lambda c, s: round(c.savings.total, 2),
+        attrs=_total_saved_attrs,
+        suggested_display_precision=2,
+    ),
+    PlannerSensorDescription(
+        key="saved_today",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        value=lambda c, s: round(c.savings.today, 2),
+        last_reset=_period_start,
+        suggested_display_precision=2,
+    ),
+    PlannerSensorDescription(
+        key="saved_this_month",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        value=lambda c, s: round(c.savings.month, 2),
+        last_reset=lambda c: _period_start(c, day=1),
+        suggested_display_precision=2,
+    ),
+    PlannerSensorDescription(
+        key="saved_this_year",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        value=lambda c, s: round(c.savings.year, 2),
+        last_reset=lambda c: _period_start(c, month=1, day=1),
+        suggested_display_precision=2,
+    ),
+)
+
+
 class CompatSensor(PlannerEntity, SensorEntity):
     """A sensor with a fixed entity ID and dashboard-friendly attributes."""
 
@@ -281,7 +340,7 @@ async def async_setup_entry(
     c = entry.runtime_data
     async_add_entities(
         [
-            *(PlannerSensor(c, d) for d in SENSORS),
+            *(PlannerSensor(c, d) for d in (*SENSORS, *(SAVINGS_SENSORS if c.tracks_savings else ()))),
             CompatSensor(c, "grid_charge_plan", "battery_grid_charge_plan", "mdi:battery-clock"),
             CompatSensor(c, "plan_summary", "battery_plan_summary", "mdi:message-text-clock"),
         ]
@@ -308,6 +367,12 @@ class PlannerSensor(PlannerEntity, SensorEntity):
     def native_value(self) -> Any:
         """State."""
         return self.entity_description.value(self.coordinator, self.coordinator.snapshot)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Start of the day, for a daily total."""
+        fn = self.entity_description.last_reset
+        return fn(self.coordinator) if fn else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

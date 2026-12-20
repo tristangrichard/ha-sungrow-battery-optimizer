@@ -52,6 +52,8 @@ from .const import (
     CONF_NO_DISCHARGE_FROM,
     CONF_NO_DISCHARGE_TO,
     CONF_PEAK_RATIO,
+    CONF_POWER_ENTITY,
+    CONF_POWER_SIGN,
     CONF_RESERVE_PCT,
     CONF_SELL_PRICE_ENTITIES,
     CONF_SOLAR_FORECAST_ENTITIES,
@@ -63,6 +65,8 @@ from .const import (
     LEVEL_SCALE_ABSOLUTE,
     LEVEL_SCALE_USABLE,
     NAME,
+    POWER_SIGN_CHARGING,
+    POWER_SIGN_DISCHARGING,
     SUNGROW_DEFAULTS,
 )
 from .sources import merge_prices
@@ -125,6 +129,12 @@ def battery_schema(cur: Mapping[str, Any]) -> vol.Schema:
                 )
             ),
             _opt(CONF_ENERGY_ENTITY, cur): _entity("sensor"),
+            _opt(CONF_POWER_ENTITY, cur): _entity("sensor", device_class="power"),
+            _req(CONF_POWER_SIGN, cur): sel.SelectSelector(
+                sel.SelectSelectorConfig(
+                    options=[POWER_SIGN_DISCHARGING, POWER_SIGN_CHARGING], translation_key="power_sign"
+                )
+            ),
             _req(CONF_CAPACITY_KWH, cur): _number(0.5, 1000, 0.1, "kWh"),
             _opt(CONF_CAPACITY_ENTITY, cur): _entity("sensor"),
             _req(CONF_RESERVE_PCT, cur): _number(0, 90, 1, "%"),

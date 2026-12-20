@@ -7,7 +7,11 @@ from datetime import datetime, timedelta
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
 
 from custom_components.sungrow_battery_optimizer.const import (
     CONF_ADAPTER,
@@ -312,3 +316,64 @@ async def test_follows_and_updates_existing_helpers(hass_tz, calls):
     await hass.async_block_till_done()
     assert hass.states.get("switch.battery_grid_charging").state == "off"
     assert ("select.battery_forced_charge_discharge", "Stop (default)") in writes(calls)
+
+
+def set_power(hass: HomeAssistant, watts: float, level: float, unit: str = "W") -> None:
+    hass.states.async_set("sensor.battery_power", str(watts), {"unit_of_measurement": unit})
+    hass.states.async_set("sensor.battery_level", str(level), {"unit_of_measurement": "%"})
+
+
+async def run_minutes(hass: HomeAssistant, freezer, minutes: int) -> None:
+    for _ in range(minutes):
+        freezer.tick(timedelta(minutes=1))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+
+
+async def test_savings_sensors_need_a_power_sensor(hass_tz, calls):
+    set_states(hass_tz)
+    await setup(hass_tz)
+    assert hass_tz.states.get("sensor.battery_total_saved") is None
+
+
+@pytest.mark.parametrize("sign", ["discharging", "charging"])
+async def test_counts_savings_in_shadow_mode_and_after_a_reload(hass_tz, calls, freezer, sign):
+    hass = hass_tz
+    flip = 1 if sign == "discharging" else -1
+    set_states(hass, level=0, buy=lambda h: 1.0 if h < 0.5 else 4.0)
+    set_power(hass, 0, 0)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Battery",
+        data={},
+        options={**OPTIONS, "battery_power_entity": "sensor.battery_power", "battery_power_sign": sign},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await run_minutes(hass, freezer, 1)
+    set_power(hass, -4000 * flip, 8)
+    await run_minutes(hass, freezer, 20)
+    assert float(hass.states.get("sensor.battery_total_saved").state) == 0
+    set_power(hass, 0, 8)
+    await run_minutes(hass, freezer, 12)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    # With the planner off it still counts: the battery works by itself.
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.battery_enabled"}, blocking=True)
+    set_power(hass, 800 * flip, 8)
+    await run_minutes(hass, freezer, 30)
+    total = hass.states.get("sensor.battery_total_saved")
+    assert float(total.state) > 0.5
+    assert total.attributes["state_class"] == "total"
+    assert total.attributes["average_price_avoided"] == 4.0
+    assert total.attributes["delivered_kwh"] == pytest.approx(0.38, abs=0.02)
+    today = hass.states.get("sensor.battery_saved_today")
+    assert today.state == total.state
+    month = hass.states.get("sensor.battery_saved_this_month")
+    year = hass.states.get("sensor.battery_saved_this_year")
+    assert month.state == year.state == total.state
+    assert month.attributes["last_reset"] == "2026-12-01T00:00:00+01:00"
+    assert year.attributes["last_reset"] == "2026-01-01T00:00:00+01:00"
+    assert today.attributes["last_reset"] == "2026-12-10T00:00:00+01:00"
+    assert writes(calls) == []

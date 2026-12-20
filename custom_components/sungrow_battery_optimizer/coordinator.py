@@ -53,6 +53,8 @@ from .const import (
     CONF_NO_DISCHARGE_FROM,
     CONF_NO_DISCHARGE_TO,
     CONF_PEAK_RATIO,
+    CONF_POWER_ENTITY,
+    CONF_POWER_SIGN,
     CONF_RESERVE_PCT,
     CONF_SELL_PRICE_ENTITIES,
     CONF_SOLAR_FORECAST_ENTITIES,
@@ -65,11 +67,13 @@ from .const import (
     HISTORY_DAYS,
     LEVEL_SCALE_USABLE,
     LOAD_WINDOW_QUARTERS,
+    POWER_SIGN_CHARGING,
     STORAGE_VERSION,
 )
 from .executor import ChargeState, Decision, decide, export_limited, next_window, plan_is_fresh
 from .optimizer import QUARTER_MS, build_load_profile
 from .planner import Plan, PlannerInputs, PlannerSettings, lookup, make_plan
+from .savings import Flow, SavingsLedger
 from .sources import merge_prices, merge_solar
 from .summary import Describer, grid_charge_plan, helper_values, plan_dict
 
@@ -77,6 +81,7 @@ _LOGGER = logging.getLogger(__name__)
 
 RESTART_CHECK = timedelta(seconds=20)
 SAMPLE_INTERVAL = timedelta(minutes=1)
+SAVINGS_SAVE_MS = 5 * 60 * 1000  # how often the savings are written to disk
 MIN_SAMPLES = 10  # of 15: a quarter with fewer (a restart mid-quarter) isn't recorded
 
 
@@ -146,6 +151,9 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.adapter: Adapter = make_adapter(hass, self.conf)
         self._history_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history")
         self._state_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.state")
+        self._savings_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.savings")
+        self.savings = SavingsLedger()
+        self._savings_saved = 0
         self.history: list[dict[str, Any]] = []
         self._acc: dict[str, Any] | None = None
         self.charge: ChargeState | None = None
@@ -274,6 +282,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         """Load stored state and start the timers."""
         stored = await self._history_store.async_load() or {}
         self.history = stored.get("quarters", [])
+        self.savings = SavingsLedger.load(await self._savings_store.async_load())
+        self.savings.roll(dt_util.now().date().isoformat())
         state = await self._state_store.async_load() or {}
         self.snapshot.enabled = bool(state.get("enabled", True))
         self.snapshot.control_enabled = bool(state.get("control_enabled", False))
@@ -318,6 +328,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             unsub()
         self._unsubs.clear()
         await self._async_save_state()
+        if self.tracks_savings:
+            await self._savings_store.async_save(self.savings.as_dict())
         await super().async_shutdown()
 
     async def _async_update_data(self) -> Snapshot:
@@ -430,6 +442,47 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             acc["ev_w"] += self.ev_w()
             acc["pv_w"] += self.pv_w()
         self._acc = acc
+
+    # ---- savings --------------------------------------------------------------------------
+
+    @property
+    def tracks_savings(self) -> bool:
+        """There's a battery power sensor to measure with."""
+        return bool(self.conf.get(CONF_POWER_ENTITY))
+
+    def _track_savings(self, now_ms: int) -> None:
+        """Every minute, whoever controls the battery: what it moved, and what that was worth."""
+        if not self.tracks_savings:
+            return
+        self.savings.roll(dt_util.as_local(dt_util.utc_from_timestamp(now_ms / 1000)).date().isoformat())
+        power = _num(self.hass, self.conf[CONF_POWER_ENTITY])
+        quarter = now_ms // QUARTER_MS * QUARTER_MS
+        buy = lookup(self.buy_prices(), quarter)
+        if power is None or buy is None:
+            return  # not measured; the ledger treats a longer gap as one
+        if self.conf.get(CONF_POWER_SIGN) == POWER_SIGN_CHARGING:
+            power = -power
+        stored = self.stored_kwh()
+        reserve = self.capacity_kwh() * float(self.conf[CONF_RESERVE_PCT]) / 100
+        self.savings.tick(
+            now_ms,
+            self.savings.day or "",
+            Flow(
+                battery_w=power,
+                house_w=_num(self.hass, self.conf.get(CONF_HOUSE_LOAD_ENTITY)),
+                solar_w=self.pv_w(),
+                buy=buy,
+                sell=lookup(self.sell_prices(), quarter) or 0.0,
+            ),
+            None if stored is None else stored - reserve,
+            charge_efficiency=float(self.conf[CONF_CHARGE_EFFICIENCY]),
+            discharge_efficiency=float(self.conf[CONF_DISCHARGE_EFFICIENCY]),
+            wear_cost_per_kwh=float(self.conf[CONF_WEAR_COST]),
+        )
+        if now_ms - self._savings_saved >= SAVINGS_SAVE_MS:
+            self._savings_saved = now_ms
+            # Shorter than the interval, so a save is never pushed ahead of itself.
+            self._savings_store.async_delay_save(self.savings.as_dict, 240)
 
     # ---- planning -------------------------------------------------------------------------
 
@@ -695,8 +748,12 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         await self.async_plan("quarter")
 
     async def _minute_tick(self, now: datetime) -> None:
-        self._sample(int(now.timestamp() * 1000))
+        now_ms = int(now.timestamp() * 1000)
+        self._sample(now_ms)
+        self._track_savings(now_ms)
         await self.async_execute()
+        if self.tracks_savings and not self.snapshot.enabled:
+            self.async_set_updated_data(self.snapshot)  # async_execute does nothing while disabled
 
     async def _restart_check(self, now: datetime) -> None:
         """Plan as soon as the inputs are back instead of waiting for the next quarter."""

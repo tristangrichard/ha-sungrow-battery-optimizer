@@ -9,6 +9,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 ## Features
 
 - **Reduces energy cost.** Every quarter of an hour it finds the cheapest way to run the battery over all known prices (today, and tomorrow once published), using dynamic programming over the battery level. It counts charge and discharge losses, a wear cost per kWh, and the value of energy still stored when the prices run out. It compares the plan with plain self-consumption and publishes the estimated saving.
+- **Counts what the battery saves.** With a battery power sensor, it keeps a running total, and daily, monthly and yearly totals, of the money the battery really saved: the price of the grid power it replaced, less what the stored energy cost. It measures the battery itself, so it also counts in shadow mode.
 - **Plans from prices and production.** It reads buy and sell prices, the solar forecast (pessimistic p10 where available) and a house-load profile it learns from your own history. That profile is the 90th percentile per quarter of the day over 14 days, so it plans for a busy house rather than an average one.
 - **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
 - **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
@@ -29,6 +30,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 - **A solar forecast integration.** For example [Helios](https://github.com/ReikanYsora/Helios) (its `forecast` attribute with p10), or Solcast, Forecast.Solar or Open-Meteo Solar Forecast. A forecast is optional: without one, the plan assumes no solar.
 - **A house load power sensor.** This is total consumption in W or kW. If it includes the EV charger, also give the charger's power sensor.
 - **A battery level sensor.** It must be in %, with either 0% = empty or 0% = reserve (Sungrow's `battery_level` counts from the reserve).
+- **A battery power sensor** (optional, for the savings counter). One sensor for both charging and discharging, such as Sungrow's `battery_power`. Also set the solar power sensor, so solar and grid charging are told apart.
 
 ## Installation
 
@@ -60,7 +62,7 @@ The setup flow has six steps. Everything can be changed later under **Configure*
 | --- | --- |
 | Name and inverter | Sungrow or generic adapter |
 | Prices, solar and load | Buy price entities, sell price entities, solar forecast entities, house load, EV charger power, solar power |
-| Battery | Level sensor and its scale, stored-energy sensor, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
+| Battery | Level sensor and its scale, stored-energy sensor, battery power sensor and its direction, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
 | Planning | Wear cost, no-discharge window, main fuse, full-by-morning peak ratio and hour, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
 | Inverter entities | The entities the adapter writes, and the normal export limit |
 | Existing helpers | Optional helpers to keep up to date or follow (see below) |
@@ -81,7 +83,19 @@ Measured on a Sungrow SH10RT with a 9.6 kWh battery: 94% charge efficiency. Disc
 | `sensor.<name>_plan` | When the plan was made. The attributes give every quarter (action, power, prices, battery level, solar, load), segments and guardrails. |
 | `sensor.<name>_decisions_today` | Number of decisions today. The attributes give `past` (each decision with its start, end, reason and level from/to) and `planned` (upcoming segments). |
 | `sensor.<name>_estimated_savings_vs_self_consumption` | Plan cost against plain self-consumption, over the planned hours. |
+| `sensor.<name>_total_saved` | Money the battery has saved since you set the battery power sensor (see below). The attributes give the energy delivered, the average price avoided, the average cost of that energy, the cost of what is stored now and the wear cost. |
+| `sensor.<name>_saved_today`, `_saved_this_month`, `_saved_this_year` | The same for the current day, month and year. They start again from 0 at local midnight, on the 1st and on 1 January. |
 | `sensor.<name>_discharge_limit` | The discharge limit for now. |
+
+### How savings are counted
+
+The savings sensors compare with having no battery, every minute:
+
+- **Charging** adds to the cost of the stored energy: grid power at the buy price, and solar at the export price it would have earned. Charging losses are included.
+- **Discharging** saves the buy price of what the house receives, less the average cost of that energy. It never counts more than the house uses beyond its solar, because some of the battery's power feeds the inverter itself. Exported battery energy counts at the sell price.
+- The totals **can fall**, when stored energy is used at a lower price than it cost.
+- **Not counted:** energy already in the battery when counting starts (or that arrived while Home Assistant was off), as its cost isn't known. It is assumed to be used first.
+- **Not deducted:** battery wear, shown as the `wear_cost` attribute, and the inverter's own standby draw.
 
 ### Dashboard entities
 

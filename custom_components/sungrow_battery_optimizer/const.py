@@ -17,6 +17,8 @@ CONF_SOLAR_POWER_ENTITY = "solar_power_entity"
 CONF_LEVEL_ENTITY = "battery_level_entity"
 CONF_LEVEL_SCALE = "battery_level_scale"
 CONF_ENERGY_ENTITY = "battery_energy_entity"
+CONF_POWER_ENTITY = "battery_power_entity"
+CONF_POWER_SIGN = "battery_power_sign"
 CONF_CAPACITY_KWH = "capacity_kwh"
 CONF_CAPACITY_ENTITY = "capacity_entity"
 CONF_RESERVE_PCT = "reserve_pct"
@@ -67,6 +69,9 @@ CONF_EXPORT_NORMAL_W = "export_normal_w"
 LEVEL_SCALE_USABLE = "usable"  # 0% = reserve, 100% = full
 LEVEL_SCALE_ABSOLUTE = "absolute"  # 0% = empty, 100% = full
 
+POWER_SIGN_DISCHARGING = "discharging"  # positive while discharging
+POWER_SIGN_CHARGING = "charging"  # positive while charging
+
 SUNGROW_DEFAULTS = {
     CONF_EMS_MODE_ENTITY: "select.ems_mode",
     CONF_FORCED_CMD_ENTITY: "select.battery_forced_charge_discharge",
@@ -82,6 +87,7 @@ SUNGROW_CMD_STOP = "Stop (default)"
 
 DEFAULTS = {
     CONF_LEVEL_SCALE: LEVEL_SCALE_ABSOLUTE,
+    CONF_POWER_SIGN: POWER_SIGN_DISCHARGING,
     CONF_CAPACITY_KWH: 10.0,
     CONF_RESERVE_PCT: 10.0,
     CONF_MAX_CHARGE_KW: 5.0,

@@ -25,7 +25,7 @@
           "solar_forecast_entities": "Helios, Solcast (today and tomorrow), Forecast.Solar or Open-Meteo Solar Forecast. A p10 forecast is used as is; others are scaled by the solar safety factor.",
           "house_load_entity": "Total house consumption in W or kW. If it includes the EV charger, also set the EV charger power below and it is subtracted.",
           "ev_power_entity": "Optional. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
-          "solar_power_entity": "Optional. Solar production now, for the logged EV cap."
+          "solar_power_entity": "Optional. Solar production now, for the logged EV cap and to tell solar from grid when the battery charges (Total saved)."
         }
       },
       "battery": {
@@ -34,6 +34,8 @@
           "battery_level_entity": "Battery level",
           "battery_level_scale": "Battery level scale",
           "battery_energy_entity": "Stored energy",
+          "battery_power_entity": "Battery power",
+          "battery_power_sign": "Battery power is positive while",
           "capacity_kwh": "Capacity",
           "capacity_entity": "Capacity sensor",
           "reserve_pct": "Reserve (minimum level)",
@@ -47,6 +49,8 @@
           "battery_level_entity": "Charge targets are compared with this sensor.",
           "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve).",
           "battery_energy_entity": "Optional, kWh. Without it, the energy is worked out from the level and capacity.",
+          "battery_power_entity": "Optional, W or kW. Needed for the savings sensors (total, today, this month, this year). Use one sensor that shows both charging and discharging, such as Sungrow's `battery_power`.",
+          "battery_power_sign": "Look at the sensor while the battery covers the house: a positive number means Discharging.",
           "capacity_entity": "Optional, kWh: overrides the capacity above when available.",
           "reserve_pct": "Share of the capacity the inverter never discharges.",
           "min_charge_w": "Grid charges are sent at no less than this.",
@@ -154,7 +158,7 @@
           "solar_forecast_entities": "Helios, Solcast (today and tomorrow), Forecast.Solar or Open-Meteo Solar Forecast. A p10 forecast is used as is; others are scaled by the solar safety factor.",
           "house_load_entity": "Total house consumption in W or kW. If it includes the EV charger, also set the EV charger power below and it is subtracted.",
           "ev_power_entity": "Optional. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
-          "solar_power_entity": "Optional. Solar production now, for the logged EV cap."
+          "solar_power_entity": "Optional. Solar production now, for the logged EV cap and to tell solar from grid when the battery charges (Total saved)."
         }
       },
       "battery": {
@@ -163,6 +167,8 @@
           "battery_level_entity": "Battery level",
           "battery_level_scale": "Battery level scale",
           "battery_energy_entity": "Stored energy",
+          "battery_power_entity": "Battery power",
+          "battery_power_sign": "Battery power is positive while",
           "capacity_kwh": "Capacity",
           "capacity_entity": "Capacity sensor",
           "reserve_pct": "Reserve (minimum level)",
@@ -176,6 +182,8 @@
           "battery_level_entity": "Charge targets are compared with this sensor.",
           "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve).",
           "battery_energy_entity": "Optional, kWh. Without it, the energy is worked out from the level and capacity.",
+          "battery_power_entity": "Optional, W or kW. Needed for the savings sensors (total, today, this month, this year). Use one sensor that shows both charging and discharging, such as Sungrow's `battery_power`.",
+          "battery_power_sign": "Look at the sensor while the battery covers the house: a positive number means Discharging.",
           "capacity_entity": "Optional, kWh: overrides the capacity above when available.",
           "reserve_pct": "Share of the capacity the inverter never discharges.",
           "min_charge_w": "Grid charges are sent at no less than this.",
@@ -276,6 +284,12 @@
         "absolute": "0% = empty",
         "usable": "0% = reserve"
       }
+    },
+    "power_sign": {
+      "options": {
+        "discharging": "Discharging",
+        "charging": "Charging"
+      }
     }
   },
   "entity": {
@@ -302,6 +316,18 @@
       },
       "estimated_savings": {
         "name": "Estimated savings vs self-consumption"
+      },
+      "total_saved": {
+        "name": "Total saved"
+      },
+      "saved_today": {
+        "name": "Saved today"
+      },
+      "saved_this_month": {
+        "name": "Saved this month"
+      },
+      "saved_this_year": {
+        "name": "Saved this year"
       },
       "discharge_limit": {
         "name": "Discharge limit"
