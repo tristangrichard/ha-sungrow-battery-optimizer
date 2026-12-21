@@ -162,6 +162,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._ev_charging: bool | None = None
         self._unsubs: list[Any] = []
         self._unsub_started: Callable[[], None] | None = None
+        self._restored_log: list | None = None
         currency = hass.config.currency
         self.describer = Describer(
             self.tz,
@@ -596,7 +597,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.snapshot.export_reason = why or None
         changed |= export_changed
         changed |= self._log_decision(now_ms, level)
-        self._publish_compat(now_ms, level)
+        self._publish_plan_sensors(now_ms, level)
         if decision.command:
             _LOGGER.info("Grid charge %s: %s", decision.command, decision.reason)
         if self.snapshot.control_enabled:
@@ -788,8 +789,29 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             return None
         return state.state == "on"
 
-    def _publish_compat(self, now_ms: int, level: float | None) -> None:
-        """The data for sensor.battery_grid_charge_plan and sensor.battery_plan_summary."""
+    def restore_summary_log(self, log: Any) -> None:
+        """Take back the plan summary's log of today, saved when Home Assistant stopped."""
+        if not isinstance(log, list):
+            return
+        current = self.describer.log
+        if current is None:
+            self._restored_log = log
+            return
+        # Already described once: keep the saved entries from before the first current one.
+        first = current[0]["start"] if current else None
+        older = [
+            e
+            for e in log
+            if isinstance(e, dict)
+            and first is not None
+            and isinstance(e.get("start"), (int, float))
+            and e["start"] < first
+        ]
+        if older:
+            self.describer.log = [*older, *current]
+
+    def _publish_plan_sensors(self, now_ms: int, level: float | None) -> None:
+        """The data for the grid charge plan and plan summary sensors."""
         s = self.snapshot
         controller = "Optimiser" if s.control_enabled else "Rules"
         s.grid_plan = grid_charge_plan(
@@ -800,9 +822,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             enabled=s.grid_charging_allowed,
             controller=controller,
         )
-        kept = None
-        if self.describer.log is None and (old := self.hass.states.get("sensor.battery_plan_summary")):
-            kept = old.attributes.get("log")
+        kept = self._restored_log if self.describer.log is None else None
+        self._restored_log = None
         s.summary = self.describer.describe(
             plan_dict(s.plan) if s.plan else None, now_ms, controller=controller, kept_log=kept
         )

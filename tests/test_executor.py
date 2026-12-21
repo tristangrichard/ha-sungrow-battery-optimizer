@@ -118,9 +118,9 @@ def test_charging_car_holds_the_battery():
     assert run(control(), at(3, 20), ev=True).max_discharge_w == 10
 
 
-def test_export_limited_at_or_below_the_threshold_like_node_red():
+def test_export_limited_at_or_below_the_threshold():
     assert export_limited(-0.05, threshold=0.02)[0] is True
-    assert export_limited(0.02, threshold=0.02)[0] is True, "at the threshold counts, as price <= minimumPrice"
+    assert export_limited(0.02, threshold=0.02)[0] is True, "a price at the threshold counts"
     assert export_limited(0.021, threshold=0.02)[0] is False
     assert export_limited(-0.05, threshold=None)[0] is False
     assert export_limited(None, threshold=0.02)[0] is False

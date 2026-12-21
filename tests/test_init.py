@@ -5,13 +5,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
     async_mock_service,
+    mock_restore_cache,
 )
 
 from custom_components.sungrow_battery_optimizer.const import (
@@ -256,11 +258,11 @@ async def test_unload(hass_tz, calls):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_publishes_node_red_compatible_sensors(hass_tz, calls):
+async def test_publishes_the_plan_sensors(hass_tz, calls):
     hass = hass_tz
     set_states(hass)
     await setup(hass)
-    plan = hass.states.get("sensor.battery_grid_charge_plan")
+    plan = hass.states.get("sensor.battery_grid_charge_plan")  # the entry is titled "Battery"
     assert int(plan.state) == len(plan.attributes["windows"]) > 0
     w = plan.attributes["windows"][0]
     assert set(w) == {"start", "end", "target_soc", "power_w"}
@@ -405,3 +407,67 @@ async def test_unload_before_startup_finishes(hass_tz, calls):
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
     await hass.async_block_till_done()
     assert coordinator.snapshot.plan is None, "the listener is gone"
+
+
+async def test_plan_sensors_are_named_after_the_entry(hass_tz, calls):
+    """No fixed entity IDs: an existing sensor of the same name does not push ours to _2."""
+    hass = hass_tz
+    set_states(hass)
+    hass.states.async_set("sensor.battery_grid_charge_plan", "7", {"windows": []})
+    entry = MockConfigEntry(domain=DOMAIN, title="Home battery", data={}, options=OPTIONS)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_battery_grid_charge_plan").attributes["windows"]
+    assert hass.states.get("sensor.home_battery_plan_summary").attributes["lines"]
+    assert hass.states.get("sensor.battery_grid_charge_plan").state == "7", "someone else's sensor is left alone"
+    assert hass.states.get("sensor.home_battery_grid_charge_plan_2") is None
+
+
+async def test_plan_summary_keeps_todays_log_across_a_restart(hass_tz, calls):
+    """The log of earlier today comes from the sensor's own saved state, not from another entity."""
+    hass = hass_tz
+    set_states(hass)
+    start = int(dt_util.start_of_local_day().timestamp() * 1000) + 60 * 60 * 1000
+    saved = {
+        "start": start,
+        "end": start + 30 * 60 * 1000,
+        "key": "Hold the battery at",
+        "text": "Hold",
+        "fromPct": 40,
+        "toPct": 40,
+    }
+    mock_restore_cache(hass, [State("sensor.battery_plan_summary", "x", {"log": [saved]})])
+    hass.states.async_set("sensor.other_plan_summary", "x", {"log": [{**saved, "fromPct": 99}]})
+    await setup(hass)
+    hass.config_entries.async_entries(DOMAIN)[0].runtime_data._publish_plan_sensors(
+        int(dt_util.utcnow().timestamp() * 1000), 50
+    )
+    log = hass.states.get("sensor.battery_plan_summary")
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    assert coordinator.describer.log[0]["start"] == start
+    assert coordinator.describer.log[0]["fromPct"] == 40
+    assert log is not None
+
+
+async def test_renames_the_old_fixed_plan_sensor_ids(hass_tz, calls):
+    """0.2.x registered sensor.battery_grid_charge_plan(_2) and sensor.battery_plan_summary(_2)."""
+    hass = hass_tz
+    set_states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="Battery optimizer", data={}, options=OPTIONS)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "sensor", DOMAIN, f"{entry.entry_id}_grid_charge_plan", suggested_object_id="battery_grid_charge_plan_2"
+    )
+    registry.async_get_or_create(
+        "sensor", DOMAIN, f"{entry.entry_id}_plan_summary", suggested_object_id="battery_plan_summary"
+    )
+    registry.async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_plan", suggested_object_id="my_own_plan_name")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.battery_optimizer_grid_charge_plan").attributes["windows"]
+    assert hass.states.get("sensor.battery_optimizer_plan_summary").attributes["lines"]
+    assert hass.states.get("sensor.battery_grid_charge_plan_2") is None
+    assert hass.states.get("sensor.battery_plan_summary") is None
+    assert hass.states.get("sensor.my_own_plan_name") is not None, "IDs the user chose are left alone"

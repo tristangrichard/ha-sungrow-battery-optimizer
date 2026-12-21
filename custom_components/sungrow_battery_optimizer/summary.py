@@ -1,6 +1,6 @@
 """The plan in plain English, and the grid charge windows, as the dashboards read them.
 
-The states and attributes of sensor.battery_plan_summary and sensor.battery_grid_charge_plan.
+The states and attributes of the plan summary and grid charge plan sensors.
 Pure Python, no Home Assistant imports.
 """
 
@@ -81,7 +81,7 @@ def grid_charge_plan(
     enabled: bool,
     controller: str,
 ) -> tuple[str, dict[str, Any]]:
-    """State and attributes of sensor.battery_grid_charge_plan ("Publish grid charge plan")."""
+    """State and attributes of the grid charge plan sensor."""
     windows: list[dict[str, Any]] = []
     if enabled and plan is not None and now - plan.t <= 30 * 60 * 1000:
         for w in plan.charges:
@@ -174,7 +174,7 @@ class Describer:
     def describe(
         self, plan: dict[str, Any] | None, now: int, *, controller: str, kept_log: list | None = None
     ) -> tuple[str, dict[str, Any]]:
-        """State and attributes of sensor.battery_plan_summary."""
+        """State and attributes of the plan summary sensor."""
         headline: str | None = None
         now_text: str | None = None
         now_pct: int | None = None

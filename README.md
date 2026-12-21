@@ -99,14 +99,12 @@ The savings sensors compare with having no battery, every minute:
 
 ### Dashboard entities
 
-Two more sensors have fixed entity IDs and carry the plan in a shape that is easy to use in dashboard cards (markdown, mushroom, plotly):
+Two more sensors carry the plan in a shape that is easy to use in dashboard cards (markdown, mushroom, plotly):
 
 | Entity | What it shows |
 | --- | --- |
-| `sensor.battery_grid_charge_plan` | State: number of planned grid charge windows. `windows`: `[{start, end, target_soc, power_w}]` (UTC ISO times), plus `controller` (`Optimiser` while Control is on, otherwise `Rules`). |
-| `sensor.battery_plan_summary` | State: what the battery does now, in plain English. `lines` (the next 24 hours), `past` (earlier today), `log`, `controller`, `planned_at`. |
-
-If another automation already publishes either entity ID, turn it off before you install, and restart Home Assistant once. Otherwise Home Assistant adds `_2` to the new one.
+| `sensor.<name>_grid_charge_plan` | State: number of planned grid charge windows. `windows`: `[{start, end, target_soc, power_w}]` (UTC ISO times), plus `controller` (`Optimiser` while Control is on, otherwise `Rules`). |
+| `sensor.<name>_plan_summary` | State: what the battery does now, in plain English. `lines` (the next 24 hours), `past` (earlier today), `log`, `controller`, `planned_at`. |
 
 ### Existing helpers (optional)
 

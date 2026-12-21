@@ -16,6 +16,7 @@ from homeassistant.components.sensor import (
 from homeassistant.const import PERCENTAGE, UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from . import PlannerConfigEntry
@@ -304,17 +305,22 @@ SAVINGS_SENSORS = (
 )
 
 
-class CompatSensor(PlannerEntity, SensorEntity):
-    """A sensor with a fixed entity ID and dashboard-friendly attributes."""
+class PlanSensor(PlannerEntity, RestoreEntity, SensorEntity):
+    """The plan in a shape that is easy to use in dashboard cards."""
 
     _unrecorded_attributes = frozenset({"windows", "lines", "past", "log"})
 
-    def __init__(self, coordinator: PlannerCoordinator, key: str, object_id: str, icon: str) -> None:
+    def __init__(self, coordinator: PlannerCoordinator, key: str, icon: str) -> None:
         """Set up."""
         super().__init__(coordinator, key)
-        self.entity_id = f"sensor.{object_id}"
         self._attr_icon = icon
         self._key = key
+
+    async def async_added_to_hass(self) -> None:
+        """Hand the summary's saved log of today back to the coordinator."""
+        await super().async_added_to_hass()
+        if self._key == "plan_summary" and (last := await self.async_get_last_state()):
+            self.coordinator.restore_summary_log(last.attributes.get("log"))
 
     def _data(self) -> tuple[str, dict[str, Any]] | None:
         s = self.coordinator.snapshot
@@ -341,8 +347,8 @@ async def async_setup_entry(
     async_add_entities(
         [
             *(PlannerSensor(c, d) for d in (*SENSORS, *(SAVINGS_SENSORS if c.tracks_savings else ()))),
-            CompatSensor(c, "grid_charge_plan", "battery_grid_charge_plan", "mdi:battery-clock"),
-            CompatSensor(c, "plan_summary", "battery_plan_summary", "mdi:message-text-clock"),
+            PlanSensor(c, "grid_charge_plan", "mdi:battery-clock"),
+            PlanSensor(c, "plan_summary", "mdi:message-text-clock"),
         ]
     )
 
