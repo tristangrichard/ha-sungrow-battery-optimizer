@@ -114,6 +114,19 @@ Two more sensors carry the plan in a shape that is easy to use in dashboard card
 | `sensor.<name>_grid_charge_plan` | State: number of planned grid charge windows. `windows`: `[{start, end, target_soc, power_w}]` (UTC ISO times), plus `controller` (`Optimiser` while Control is on, otherwise `Rules`). |
 | `sensor.<name>_plan_summary` | State: what the battery does now, in plain English. `lines` (the next 24 hours), `past` (earlier today), `log`, `controller`, `planned_at`. |
 
+### Dashboard example
+
+![Example dashboard: switches, current action, savings, the plan in words and a chart of price and planned battery level](docs/dashboard-example.png)
+
+[`examples/dashboard.yaml`](examples/dashboard.yaml) is the view above, ready to paste: open a dashboard, **Edit dashboard → ⋮ → Raw configuration editor**, and add it under `views:`. It uses only this integration's entities, so it works with any price and inverter setup:
+
+- **Tiles** for the Control, Grid charging and export limiting switches, the current action, discharge limit, next grid charge and its target, and the savings counters.
+- **The planned grid charges** from `sensor.<name>_grid_charge_plan`, one line per window with its target and power.
+- **A chart** from midnight to the end of the plan: the buy price per quarter, coloured from cheap (green) to expensive (red), the battery level so far, the planned level (dotted) and the planned grid charges (shaded). The future comes from the `steps` of `sensor.<name>_plan`; the past prices come from your own price sensor, so replace `sensor.electricity_price` with it. It needs [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card); leave the card out if you don't use it.
+- **The plan in words** from `sensor.<name>_plan_summary`: what the battery does now and next, with what it did earlier today folded away.
+
+The example assumes the integration is named "Battery optimizer". With another name, replace `battery_optimizer_` with your own prefix.
+
 ### Existing helpers (optional)
 
 The **Existing helpers** step links the planner to helpers you may already have on a dashboard:

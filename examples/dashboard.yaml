@@ -1,0 +1,249 @@
+# Example view for Sungrow Battery Optimizer.
+#
+# Paste it as a new view: open a dashboard, Edit dashboard → ⋮ → Raw configuration editor,
+# and add it under `views:`. It assumes the integration is named "Battery optimizer";
+# with another name, replace `battery_optimizer_` with your own prefix
+# (Settings → Devices & services → Entities shows the IDs).
+#
+# Built-in cards only, apart from the chart, which needs Plotly Graph Card
+# (custom:plotly-graph, from the Marketplace or HACS). Leave that card out if you don't use it.
+title: Battery
+path: battery
+icon: mdi:home-battery
+type: sections
+max_columns: 2
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Battery
+        icon: mdi:home-battery
+      - type: tile
+        entity: switch.battery_optimizer_control
+        name: Optimizer controls the battery
+        grid_options:
+          columns: 12
+      - type: tile
+        entity: switch.battery_optimizer_grid_charging
+        name: Grid charging
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: switch.battery_optimizer_export_limiting_at_low_prices
+        name: Limit export at low prices
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.battery_optimizer_current_action
+        name: Now
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.battery_optimizer_discharge_limit
+        name: Discharge limit
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.battery_optimizer_next_charge_window
+        name: Next grid charge
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.battery_optimizer_target_level
+        name: Charge target
+        grid_options:
+          columns: 6
+  - type: grid
+    cards:
+      - type: heading
+        heading: Saved
+        heading_style: title
+        icon: mdi:piggy-bank-outline
+      - type: tile
+        entity: sensor.battery_optimizer_saved_today
+        name: Today
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.battery_optimizer_saved_this_month
+        name: This month
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.battery_optimizer_saved_this_year
+        name: This year
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.battery_optimizer_total_saved
+        name: In total
+        grid_options:
+          columns: 6
+      - type: heading
+        heading: Planned grid charges
+        heading_style: subtitle
+        icon: mdi:transmission-tower-import
+      # Every planned grid charge, with its target and power.
+      - type: markdown
+        content: |-
+          {%- set w = state_attr('sensor.battery_optimizer_grid_charge_plan', 'windows') or [] %}
+          {%- for x in w %}
+          - **{{ as_timestamp(x.start) | timestamp_custom('%a %H:%M') }}–{{ as_timestamp(x.end) | timestamp_custom('%H:%M') }}** charge to {{ x.target_soc }}%{{ ' at %.1f kW' % (x.power_w / 1000) if x.power_w else '' }}
+          {%- else %}
+          No grid charge planned.
+          {%- endfor %}
+  - type: grid
+    column_span: 2
+    cards:
+      - type: heading
+        heading: Plan
+        icon: mdi:battery-clock
+      # Today and the rest of the plan: the buy price per quarter (green cheap → red expensive),
+      # the measured battery level, the planned level (dashed) and the planned grid charges (shaded).
+      # Replace sensor.electricity_price with your buy price sensor; it draws the prices already past.
+      - type: custom:plotly-graph
+        title: Battery level vs price
+        hours_to_show: >-
+          $ex ((end) => (end - new Date().setHours(0, 0, 0, 0)) + 'ms')(((p) => { const d = new
+          Date((p ? new Date(p).getTime() : Date.now()) - 1); d.setHours(24, 0, 0, 0); return d.getTime();
+          })(hass.states['sensor.battery_optimizer_plan']?.attributes?.plan_end))
+        time_offset: >-
+          $ex (((p) => { const d = new Date((p ? new Date(p).getTime() : Date.now()) - 1); d.setHours(24,
+          0, 0, 0); return d.getTime(); })(hass.states['sensor.battery_optimizer_plan']?.attributes?.plan_end)
+          - Date.now()) + 'ms'
+        refresh_interval: 60
+        defaults:
+          entity:
+            hovertemplate: '%{y:.2f}<extra>%{fullData.name}</extra>'
+            unit_of_measurement: price
+          xaxes:
+            fixedrange: true
+          yaxes:
+            fixedrange: true
+        entities:
+          # Prices already past, from the price sensor's history.
+          - entity: sensor.electricity_price
+            name: Price
+            type: bar
+            yaxis: y
+            filters:
+              - force_numeric
+              - resample: 15m
+            marker:
+              color: &price_colors >-
+                $ex ((q) => ys.map((v) => v >= q[3] ? '#d32f2f' : v >= q[2] ? '#f57c00' : v >= q[1] ?
+                '#fbc02d' : v >= q[0] ? '#c0ca33' : '#43a047'))(((s) => [0.2, 0.4, 0.6, 0.8].map((f) =>
+                s[Math.floor(f * (s.length - 1))] ?? Infinity))((hass.states['sensor.battery_optimizer_plan']?.attributes?.steps
+                || []).map((q) => q.buy).sort((a, b) => a - b)))
+          # Prices the plan uses, from now on.
+          - entity: sensor.battery_optimizer_plan
+            name: Price
+            type: bar
+            yaxis: y
+            filters:
+              - fn: |-
+                  ({ meta }) => {
+                    const s = meta?.steps || [];
+                    return { xs: s.map((q) => new Date(q.start)), ys: s.map((q) => q.buy) };
+                  }
+            marker:
+              color: *price_colors
+          - entity: sensor.battery_optimizer_current_action
+            attribute: battery_level
+            name: Battery level
+            unit_of_measurement: '%'
+            yaxis: y2
+            extend_to_present: true
+            line:
+              color: '#4a90d9'
+              width: 2
+            filters:
+              - force_numeric
+              - resample: 15m
+            hovertemplate: '%{y:.0f} %<extra>Battery level</extra>'
+          - entity: sensor.battery_optimizer_plan
+            name: Planned level
+            unit_of_measurement: '%'
+            yaxis: y2
+            line:
+              color: '#4a90d9'
+              width: 2
+              dash: dot
+            filters:
+              - fn: |-
+                  ({ meta }) => {
+                    const s = meta?.steps || [];
+                    const cap = meta?.capacity_kwh || 1;
+                    return {
+                      xs: s.map((q) => new Date(new Date(q.start).getTime() + 15 * 60000)),
+                      ys: s.map((q) => (100 * q.soc_end_kwh) / cap),
+                    };
+                  }
+            hovertemplate: '%{y:.0f} %<extra>Planned level</extra>'
+          # One shaded area per planned grid charge.
+          - entity: ''
+            name: Planned grid charge
+            unit_of_measurement: window
+            yaxis: y9
+            hoverinfo: skip
+            fill: toself
+            fillcolor: rgba(0, 200, 255, 0.35)
+            line:
+              width: 1.5
+              color: rgba(0, 220, 255, 0.95)
+            x: >-
+              $ex (hass.states['sensor.battery_optimizer_grid_charge_plan']?.attributes?.windows || [])
+              .flatMap((w) => [w.start, w.start, w.end, w.end, w.start, null]).map((t) => t && new Date(t))
+            y: >-
+              $ex (hass.states['sensor.battery_optimizer_grid_charge_plan']?.attributes?.windows || [])
+              .flatMap(() => [0, 1, 1, 0, 0, null])
+        layout:
+          height: 300
+          bargap: 0.1
+          barmode: overlay
+          showlegend: false
+          margin:
+            t: 30
+          xaxis:
+            tickformat: '%H:%M<br>%a'
+            hoverformat: '%a %d %b %H:%M'
+          yaxis:
+            tickformat: .2f
+          yaxis2:
+            side: right
+            overlaying: y
+            range: [0, 100]
+            tickvals: [0, 25, 50, 75, 100]
+            ticksuffix: ' %'
+            showgrid: false
+          yaxis9:
+            visible: false
+            overlaying: y
+            range: [0, 1]
+          dragmode: false
+          hovermode: x unified
+        config:
+          displayModeBar: false
+        grid_options:
+          columns: full
+      # What the battery does now and next, with what it did earlier today folded away.
+      - type: markdown
+        content: |-
+          {%- set s = 'sensor.battery_optimizer_plan_summary' %}
+          {%- set past = state_attr(s, 'past') or [] %}
+          {%- if past %}
+          <details><summary>Earlier today ({{ past | length }})</summary>
+
+          {% for x in past %}{% set p = x.split(': ', 1) %}
+          - **{{ p[0] }}** {{ p[1] }}
+          {%- endfor %}
+          </details>
+
+          {% endif %}
+          {%- for x in state_attr(s, 'lines') or [] %}{% set p = x.split(': ', 1) %}
+          - **{{ p[0] }}** {{ p[1] }}
+          {%- else %}
+          {{ states(s) }}
+          {%- endfor %}
+        grid_options:
+          columns: full
