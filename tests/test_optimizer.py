@@ -214,3 +214,26 @@ def test_covers_small_evening_load_when_grid_costs_more_than_refill():
     result = optimise_battery(qs, battery(3))
     evening = [s for s in result.steps if s.start < START + 24 * 4 * Q]
     assert all(s.action == "self" for s in evening)
+
+
+def evening_from_half_past_five(soc_kwh: float):
+    """17:30 with a small load now (0.08 kWh), the evening peak, then a cheap night."""
+
+    def buy(h):
+        return 3.47 if h < 17.75 else 3.52 if h < 18 else 3.3 if h < 23 else 2.07 if h < 24 else 1.65 if h < 27 else 3.0
+
+    qs = day(start_hour=17, hours=14, buy=buy, load=lambda h: 0.15)[2:]
+    qs[0].load_kwh = 0.08
+    return optimise_battery(qs, battery(soc_kwh))
+
+
+def test_covers_a_small_load_when_the_battery_has_energy_to_spare():
+    result = evening_from_half_past_five(5.7)
+    assert result.steps[0].action == "self", "the energy would be left over, not used at 17:45"
+    assert min(s.soc_end_kwh for s in result.steps) > 0.96 + 0.1
+
+
+def test_holds_a_small_load_when_the_battery_runs_empty_before_the_refill():
+    result = evening_from_half_past_five(2.0)
+    assert min(s.soc_end_kwh for s in result.steps[:26]) <= 0.96 + 0.1
+    assert result.steps[0].action == "hold", "every kWh saved now covers a dearer quarter later"

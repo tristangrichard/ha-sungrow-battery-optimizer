@@ -211,16 +211,24 @@ def _classify(step: Step, natural: float, opts: Options) -> tuple[str, float | N
     return "export", None
 
 
-def hold_small_loads(steps: list[Step], quarters: Sequence[Quarter], battery: Battery, opts: Options) -> None:
+def hold_small_loads(
+    steps: list[Step], quarters: Sequence[Quarter], battery: Battery, opts: Options, terminal: float
+) -> None:
     """Turn a small-load "self" step into a hold when the energy would only be bought back.
 
     A house load under one level step can't move the planned level, so the plan calls the
     quarter self-consumption and the inverter lets the battery cover it after all. Such a step
-    becomes a hold when the grid now costs no more than that energy is worth later: the refill
-    price after losses and wear if a grid charge comes next, or the price it covers if a
-    discharge comes first.
+    becomes a hold when the grid now costs no more than that energy is worth later. When a grid
+    charge comes next, that is the refill price after losses and wear. When a discharge comes
+    first, it is that discharge's price only if the battery runs down to the reserve before the
+    next grid charge; otherwise the energy is left over and only worth its refill (or, with no
+    grid charge ahead, what energy left at the end of the plan is worth).
     """
     eps = 1e-6
+
+    def refill(price_per_kwh_stored: float) -> float:
+        return price_per_kwh_stored / battery.discharge_efficiency + opts.wear_cost_per_kwh
+
     for t, s in enumerate(steps):
         if s.action != "self" or quarters[t].no_discharge or s.load_kwh <= s.pv_kwh + eps:
             continue
@@ -230,9 +238,16 @@ def hold_small_loads(steps: list[Step], quarters: Sequence[Quarter], battery: Ba
         if nxt is None:
             continue
         if nxt.grid_charge_kwh > eps:
-            worth = nxt.buy / battery.charge_efficiency / battery.discharge_efficiency + opts.wear_cost_per_kwh
+            worth = refill(nxt.buy / battery.charge_efficiency)
         else:
-            worth = nxt.buy
+            k = next((k for k in range(t + 1, len(steps)) if steps[k].grid_charge_kwh > eps), len(steps))
+            runs_empty = any(x.soc_end_kwh <= battery.min_soc_kwh + opts.step_kwh + eps for x in steps[t + 1 : k])
+            if runs_empty:
+                worth = nxt.buy
+            elif k < len(steps):
+                worth = refill(steps[k].buy / battery.charge_efficiency)
+            else:
+                worth = refill(terminal)
         if s.buy <= worth + eps:
             s.action = "hold"
             s.power_kw = None
@@ -319,7 +334,7 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
         steps.append(s)
         total_cost += cost
         level = j
-    hold_small_loads(steps, quarters, battery, opts)
+    hold_small_loads(steps, quarters, battery, opts, terminal)
     return Result(
         feasible=True,
         steps=steps,
