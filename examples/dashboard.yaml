@@ -99,7 +99,7 @@ sections:
         heading: Plan
         icon: mdi:battery-clock
       # Today and the rest of the plan: the buy price per quarter (green cheap → red expensive),
-      # the measured battery level, the planned level (dashed) and the planned grid charges (shaded).
+      # the measured battery level, the planned level (dotted, on the same usable scale: 0% = reserve) and the planned grid charges (shaded).
       # Replace sensor.electricity_price with your buy price sensor; it draws the prices already past.
       - type: custom:plotly-graph
         title: Battery level vs price
@@ -172,11 +172,13 @@ sections:
             filters:
               - fn: |-
                   ({ meta }) => {
+                    // Usable scale, like the battery level: 0% = reserve, 100% = full.
                     const s = meta?.steps || [];
                     const cap = meta?.capacity_kwh || 1;
+                    const res = meta?.reserve_kwh || 0;
                     return {
                       xs: s.map((q) => new Date(new Date(q.start).getTime() + 15 * 60000)),
-                      ys: s.map((q) => (100 * q.soc_end_kwh) / cap),
+                      ys: s.map((q) => (100 * (q.soc_end_kwh - res)) / (cap - res)),
                     };
                   }
             hovertemplate: '%{y:.0f} %<extra>Planned level</extra>'
