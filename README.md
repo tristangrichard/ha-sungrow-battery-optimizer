@@ -111,7 +111,7 @@ Two more sensors carry the plan in a shape that is easy to use in dashboard card
 
 | Entity | What it shows |
 | --- | --- |
-| `sensor.<name>_grid_charge_plan` | State: number of planned grid charge windows. `windows`: `[{start, end, target_soc, power_w}]` (UTC ISO times), plus `controller` (`Optimiser` while Control is on, otherwise `Rules`). |
+| `sensor.<name>_grid_charge_plan` | State: number of planned grid charge windows. `windows`: `[{start, end, target_soc, power_w}]` (UTC ISO times), plus `controller` (`optimizer` while Control is on, otherwise `shadow`). |
 | `sensor.<name>_plan_summary` | State: what the battery does now, in plain English. `lines` (the next 24 hours), `past` (earlier today), `log`, `controller`, `planned_at`. |
 
 ### Dashboard example

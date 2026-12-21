@@ -267,10 +267,10 @@ async def test_publishes_the_plan_sensors(hass_tz, calls):
     w = plan.attributes["windows"][0]
     assert set(w) == {"start", "end", "target_soc", "power_w"}
     assert w["start"].endswith("Z")
-    assert plan.attributes["controller"] == "Rules", "shadow mode reads as the rules in charge"
+    assert plan.attributes["controller"] == "shadow"
     summary = hass.states.get("sensor.battery_plan_summary")
     assert summary.state.startswith("Charge from the grid")
-    assert summary.state.endswith("(plan only: the rules control the battery)")
+    assert summary.state.endswith("(plan only: Control is off)")
     assert summary.attributes["lines"][0].startswith("Now–")
     assert {"lines", "past", "log", "controller", "planned_at"} <= set(summary.attributes)
 
@@ -307,6 +307,7 @@ async def test_follows_and_updates_existing_helpers(hass_tz, calls):
     await hass.async_block_till_done()
     assert hass.states.get("switch.battery_control").state == "on"
     assert ("select.battery_forced_charge_discharge", "Forced charge") in writes(calls)
+    assert hass.states.get("sensor.battery_grid_charge_plan").attributes["controller"] == "optimizer"
     assert {c.data["entity_id"] for c in datetimes} == {
         "input_datetime.battery_charge_start",
         "input_datetime.battery_charge_end",

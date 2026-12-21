@@ -75,7 +75,14 @@ from .optimizer import QUARTER_MS, build_load_profile
 from .planner import Plan, PlannerInputs, PlannerSettings, lookup, make_plan
 from .savings import Flow, SavingsLedger
 from .sources import merge_prices, merge_solar
-from .summary import Describer, grid_charge_plan, helper_values, plan_dict
+from .summary import (
+    CONTROLLER_OPTIMIZER,
+    CONTROLLER_SHADOW,
+    Describer,
+    grid_charge_plan,
+    helper_values,
+    plan_dict,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -813,7 +820,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
     def _publish_plan_sensors(self, now_ms: int, level: float | None) -> None:
         """The data for the grid charge plan and plan summary sensors."""
         s = self.snapshot
-        controller = "Optimiser" if s.control_enabled else "Rules"
+        controller = CONTROLLER_OPTIMIZER if s.control_enabled else CONTROLLER_SHADOW
         s.grid_plan = grid_charge_plan(
             s.plan,
             now_ms,

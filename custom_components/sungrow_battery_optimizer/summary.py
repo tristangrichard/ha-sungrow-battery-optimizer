@@ -17,6 +17,10 @@ from .executor import ChargeState
 from .optimizer import QUARTER_MS
 from .planner import Plan
 
+# The `controller` attribute: who acts on the plan.
+CONTROLLER_OPTIMIZER = "optimizer"  # Control is on: the planner drives the inverter.
+CONTROLLER_SHADOW = "shadow"  # Control is off: the plan is only shown.
+
 HOUR_MS = 60 * 60 * 1000
 DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 PAST = [
@@ -180,11 +184,11 @@ class Describer:
         now_pct: int | None = None
         lines: list[str] = []
         if not plan or now - plan["t"] > 30 * 60 * 1000:
-            headline = "No current optimiser plan"
+            headline = "No current plan"
         else:
             headline, now_text, now_pct, lines = self._describe_plan(plan, now)
-            if controller != "Optimiser":
-                headline += " (plan only: the rules control the battery)"
+            if controller != CONTROLLER_OPTIMIZER:
+                headline += " (plan only: Control is off)"
 
         log = self.log
         if not isinstance(log, list):
