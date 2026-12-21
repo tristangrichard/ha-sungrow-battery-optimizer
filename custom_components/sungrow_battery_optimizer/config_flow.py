@@ -207,10 +207,51 @@ def helpers_schema(cur: Mapping[str, Any]) -> vol.Schema:
     )
 
 
-def _check_helpers(data: Mapping[str, Any]) -> dict[str, str]:
-    if data.get(CONF_CONTROL_ENTITY) and not (data.get(CONF_CONTROL_ON_OPTION) and data.get(CONF_CONTROL_OFF_OPTION)):
-        return {CONF_CONTROL_ON_OPTION: "options_needed"}
+INVERTER_ENTITY_KEYS = (
+    CONF_CHARGE_ENTITY,
+    CONF_CHARGE_POWER_ENTITY,
+    CONF_MAX_DISCHARGE_ENTITY,
+    CONF_EXPORT_LIMIT_ENTITY,
+    CONF_EXPORT_SWITCH_ENTITY,
+)
+
+
+def _options_of(hass: HomeAssistant, entity_id: str) -> list[str] | None:
+    state = hass.states.get(entity_id)
+    options = state.attributes.get("options") if state else None
+    return [str(o) for o in options] if isinstance(options, list) else None
+
+
+def _check_option_pair(
+    hass: HomeAssistant, entity_id: str | None, on: str | None, off: str | None, on_key: str, needed: str
+) -> dict[str, str]:
+    """A select's two options: both given, different, and offered by the select."""
+    if not entity_id or _domain_of(entity_id) not in ("select", "input_select"):
+        return {}
+    if not (on and off):
+        return {on_key: needed}
+    if on == off:
+        return {on_key: "options_same"}
+    if (offered := _options_of(hass, entity_id)) is not None and (on not in offered or off not in offered):
+        return {on_key: "option_unknown"}
     return {}
+
+
+def _check_helpers(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
+    keys = (CONF_HELPER_START, CONF_HELPER_END, CONF_HELPER_TARGET, CONF_GRID_CHARGING_ENTITY, CONF_CONTROL_ENTITY)
+    for key in keys:
+        if data.get(key) and hass.states.get(data[key]) is None:
+            return {key: "entity_not_found"}
+    if data.get(CONF_HELPER_START) and data.get(CONF_HELPER_START) == data.get(CONF_HELPER_END):
+        return {CONF_HELPER_END: "same_entity"}
+    return _check_option_pair(
+        hass,
+        data.get(CONF_CONTROL_ENTITY),
+        data.get(CONF_CONTROL_ON_OPTION),
+        data.get(CONF_CONTROL_OFF_OPTION),
+        CONF_CONTROL_ON_OPTION,
+        "control_options_needed",
+    )
 
 
 def _domain_of(entity_id: str) -> str:
@@ -219,22 +260,70 @@ def _domain_of(entity_id: str) -> str:
 
 def _check_sources(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
     attrs = [s.attributes if (s := hass.states.get(e)) else None for e in data.get(CONF_BUY_PRICE_ENTITIES, [])]
-    return {} if merge_prices(attrs) else {CONF_BUY_PRICE_ENTITIES: "no_prices"}
-
-
-def _check_battery(data: Mapping[str, Any]) -> dict[str, str]:
-    return {CONF_RESERVE_PCT: "reserve_too_high"} if float(data[CONF_RESERVE_PCT]) >= 100 else {}
-
-
-def _check_inverter(data: Mapping[str, Any]) -> dict[str, str]:
-    ent = data.get(CONF_CHARGE_ENTITY)
-    if (
-        ent
-        and _domain_of(ent) in ("select", "input_select")
-        and not (data.get(CONF_CHARGE_OPTION) and data.get(CONF_IDLE_OPTION))
-    ):
-        return {CONF_CHARGE_OPTION: "options_needed"}
+    if not merge_prices(attrs):
+        return {CONF_BUY_PRICE_ENTITIES: "no_prices"}
+    for key in (CONF_HOUSE_LOAD_ENTITY, CONF_EV_POWER_ENTITY, CONF_SOLAR_POWER_ENTITY):
+        if data.get(key) and hass.states.get(data[key]) is None:
+            return {key: "entity_not_found"}
     return {}
+
+
+def _state_number(hass: HomeAssistant, entity_id: str | None) -> float | None:
+    state = hass.states.get(entity_id) if entity_id else None
+    try:
+        return float(state.state) if state else None
+    except ValueError:
+        return None  # unavailable or unknown for now: nothing to check
+
+
+def _unit(hass: HomeAssistant, entity_id: str | None) -> str | None:
+    state = hass.states.get(entity_id) if entity_id else None
+    return state.attributes.get("unit_of_measurement") if state else None
+
+
+def _check_battery(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
+    for key in (CONF_LEVEL_ENTITY, CONF_ENERGY_ENTITY, CONF_POWER_ENTITY, CONF_CAPACITY_ENTITY):
+        if data.get(key) and hass.states.get(data[key]) is None:
+            return {key: "entity_not_found"}
+    level = _state_number(hass, data[CONF_LEVEL_ENTITY])
+    if _unit(hass, data[CONF_LEVEL_ENTITY]) not in (None, "%") or (level is not None and not 0 <= level <= 100):
+        return {CONF_LEVEL_ENTITY: "level_not_percent"}
+    for key in (CONF_ENERGY_ENTITY, CONF_CAPACITY_ENTITY):
+        if data.get(key) and _unit(hass, data[key]) not in (None, "kWh", "Wh"):
+            return {key: "energy_unit"}
+        if data.get(key) and (v := _state_number(hass, data[key])) is not None and v < 0:
+            return {key: "negative_value"}
+    if float(data[CONF_RESERVE_PCT]) >= 100:
+        return {CONF_RESERVE_PCT: "reserve_too_high"}
+    if float(data[CONF_MIN_CHARGE_W]) > float(data[CONF_MAX_CHARGE_KW]) * 1000:
+        return {CONF_MIN_CHARGE_W: "min_charge_above_max"}
+    return {}
+
+
+def _check_planning(data: Mapping[str, Any]) -> dict[str, str]:
+    start, end = data.get(CONF_NO_DISCHARGE_FROM), data.get(CONF_NO_DISCHARGE_TO)
+    if bool(start) != bool(end):
+        return {CONF_NO_DISCHARGE_TO if start else CONF_NO_DISCHARGE_FROM: "window_needs_both"}
+    if start and start == end:
+        return {CONF_NO_DISCHARGE_TO: "window_empty"}
+    if float(data[CONF_NIGHT_END_HOUR]) != int(float(data[CONF_NIGHT_END_HOUR])):
+        return {CONF_NIGHT_END_HOUR: "whole_hour"}
+    return {}
+
+
+def _check_inverter(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
+    keys = [k for k in (*SUNGROW_DEFAULTS, *INVERTER_ENTITY_KEYS) if data.get(k)]
+    for key in keys:
+        if hass.states.get(data[key]) is None:
+            return {key: "entity_not_found"}
+    return _check_option_pair(
+        hass,
+        data.get(CONF_CHARGE_ENTITY),
+        data.get(CONF_CHARGE_OPTION),
+        data.get(CONF_IDLE_OPTION),
+        CONF_CHARGE_OPTION,
+        "options_needed",
+    )
 
 
 def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -284,7 +373,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
         """The battery."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_battery(user_input)
+            errors = _check_battery(self.hass, user_input)
             if not errors:
                 self.data.update(_clean(user_input))
                 return await self.async_step_planning()
@@ -294,16 +383,21 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_planning(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Planning settings."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self.data.update(_clean(user_input))
-            return await self.async_step_inverter()
-        return self.async_show_form(step_id="planning", data_schema=planning_schema(self.data))
+            errors = _check_planning(user_input)
+            if not errors:
+                self.data.update(_clean(user_input))
+                return await self.async_step_inverter()
+        return self.async_show_form(
+            step_id="planning", data_schema=planning_schema(user_input or self.data), errors=errors
+        )
 
     async def async_step_inverter(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The inverter's entities."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_inverter(user_input)
+            errors = _check_inverter(self.hass, user_input)
             if not errors:
                 self.data.update(_clean(user_input))
                 return await self.async_step_helpers()
@@ -315,7 +409,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
         """Existing helpers to keep in step (optional)."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_helpers(user_input)
+            errors = _check_helpers(self.hass, user_input)
             if not errors:
                 self.data.update(_clean(user_input))
                 name = self.data.pop(CONF_NAME)
@@ -363,7 +457,7 @@ class PlannerOptionsFlow(OptionsFlow):
         cur = self._current()
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_battery(user_input)
+            errors = _check_battery(self.hass, user_input)
             if not errors:
                 self._merge(user_input, battery_schema(cur))
                 return await self.async_step_planning()
@@ -372,17 +466,20 @@ class PlannerOptionsFlow(OptionsFlow):
     async def async_step_planning(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Planning settings."""
         cur = self._current()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._merge(user_input, planning_schema(cur))
-            return await self.async_step_inverter()
-        return self.async_show_form(step_id="planning", data_schema=planning_schema(cur))
+            errors = _check_planning(user_input)
+            if not errors:
+                self._merge(user_input, planning_schema(cur))
+                return await self.async_step_inverter()
+        return self.async_show_form(step_id="planning", data_schema=planning_schema(user_input or cur), errors=errors)
 
     async def async_step_inverter(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The inverter's entities."""
         cur = self._current()
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_inverter(user_input)
+            errors = _check_inverter(self.hass, user_input)
             if not errors:
                 self._merge(user_input, inverter_schema(cur))
                 return await self.async_step_helpers()
@@ -395,7 +492,7 @@ class PlannerOptionsFlow(OptionsFlow):
         cur = self._current()
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_helpers(user_input)
+            errors = _check_helpers(self.hass, user_input)
             if not errors:
                 self._merge(user_input, helpers_schema(cur))
                 return self.async_create_entry(data=self.data)

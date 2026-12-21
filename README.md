@@ -67,6 +67,14 @@ The setup flow has six steps. Everything can be changed later under **Configure*
 | Inverter entities | The entities the adapter writes, and the normal export limit |
 | Existing helpers | Optional helpers to keep up to date or follow (see below) |
 
+Each step checks what you enter before moving on, during setup and under **Configure**:
+
+- Numbers must be in their range (a capacity of 0 or below is refused, for example).
+- Every entity you pick must exist. The battery level must read 0–100 (in %), and the stored-energy and capacity sensors must be in kWh or Wh and not below 0. A sensor that is unavailable at that moment is not checked.
+- The lowest grid charge power can't be above the maximum charge power.
+- The no-discharge window needs both a start and an end, and they must differ. The full-by-morning hour is a whole hour.
+- A select's two options (charge and stop, or on and off) must both be given, must differ and must be options the select offers.
+
 Measured on a Sungrow SH10RT with a 9.6 kWh battery: 94% charge efficiency. Discharge measured 88%; 95% is the default, which keeps the plan from holding the battery too eagerly. Standby draw is about 65 W.
 
 ## Entities

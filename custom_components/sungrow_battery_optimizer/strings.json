@@ -137,7 +137,19 @@
     "error": {
       "no_prices": "None of these entities has a price list in its attributes.",
       "reserve_too_high": "The reserve must be below 100%.",
-      "options_needed": "A select needs both the charging option and the stop option."
+      "options_needed": "A select needs both the charging option and the stop option.",
+      "entity_not_found": "This entity doesn't exist.",
+      "same_entity": "Pick a different entity for the start and the end.",
+      "control_options_needed": "Give both the option for on and the option for off.",
+      "options_same": "The two options must be different.",
+      "option_unknown": "The select doesn't offer one of these options.",
+      "level_not_percent": "The battery level must be a percentage, 0 to 100.",
+      "energy_unit": "This sensor must be in kWh or Wh.",
+      "negative_value": "This sensor reads below 0.",
+      "min_charge_above_max": "The minimum charge power is above the maximum charge power.",
+      "window_needs_both": "Give both the start and the end, or neither.",
+      "window_empty": "The start and the end are the same.",
+      "whole_hour": "Use a whole hour."
     }
   },
   "options": {
@@ -269,7 +281,19 @@
     "error": {
       "no_prices": "None of these entities has a price list in its attributes.",
       "reserve_too_high": "The reserve must be below 100%.",
-      "options_needed": "A select needs both the charging option and the stop option."
+      "options_needed": "A select needs both the charging option and the stop option.",
+      "entity_not_found": "This entity doesn't exist.",
+      "same_entity": "Pick a different entity for the start and the end.",
+      "control_options_needed": "Give both the option for on and the option for off.",
+      "options_same": "The two options must be different.",
+      "option_unknown": "The select doesn't offer one of these options.",
+      "level_not_percent": "The battery level must be a percentage, 0 to 100.",
+      "energy_unit": "This sensor must be in kWh or Wh.",
+      "negative_value": "This sensor reads below 0.",
+      "min_charge_above_max": "The minimum charge power is above the maximum charge power.",
+      "window_needs_both": "Give both the start and the end, or neither.",
+      "window_empty": "The start and the end are the same.",
+      "whole_hour": "Use a whole hour."
     }
   },
   "selector": {
