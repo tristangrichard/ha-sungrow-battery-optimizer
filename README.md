@@ -118,7 +118,7 @@ Two more sensors carry the plan in a shape that is easy to use in dashboard card
 
 ![Example dashboard: switches, current action, savings, the plan in words and a chart of price and planned battery level](docs/dashboard-example.png)
 
-[`examples/dashboard.yaml`](examples/dashboard.yaml) is the view above, ready to paste: open a dashboard, **Edit dashboard → ⋮ → Raw configuration editor**, and add it under `views:`. It uses only this integration's entities, so it works with any price and inverter setup:
+[`examples/dashboard.yaml`](examples/dashboard.yaml) is the view above, ready to paste: open a dashboard, **Edit dashboard → ⋮ → Raw configuration editor**, and add it under `views:`. Apart from your price sensor in the chart, it uses only this integration's entities, so it works with any price and inverter setup:
 
 - **Tiles** for the Control, Grid charging and export limiting switches, the current action, discharge limit, next grid charge and its target, and the savings counters.
 - **The planned grid charges** from `sensor.<name>_grid_charge_plan`, one line per window with its target and power.
