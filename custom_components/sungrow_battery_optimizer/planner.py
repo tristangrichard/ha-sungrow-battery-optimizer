@@ -37,7 +37,7 @@ DAY_MS = 24 * 3600 * 1000
 class PlannerSettings:
     """Everything about the battery and the house that doesn't change every quarter."""
 
-    capacity_kwh: float = 9.6
+    capacity_kwh: float = 10.0
     reserve_pct: float = 10.0
     max_charge_kw: float = 4.5
     max_discharge_kw: float = 4.5

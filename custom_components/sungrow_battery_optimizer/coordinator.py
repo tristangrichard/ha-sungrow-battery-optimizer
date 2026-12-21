@@ -776,14 +776,14 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         await self.async_plan("restart")
 
     def _followed_control(self) -> bool | None:
-        """Control as the followed helper says (e.g. input_select.battery_controller = Optimiser)."""
+        """Control as the followed helper says (e.g. input_select.battery_mode = Optimizer)."""
         ent = self.conf.get(CONF_CONTROL_ENTITY)
         if not ent or (state := self.hass.states.get(ent)) is None or state.state in ("unknown", "unavailable"):
             return None
         return state.state == self.conf.get(CONF_CONTROL_ON_OPTION)
 
     def _followed_grid_charging(self) -> bool | None:
-        """Grid charging as the followed helper says (e.g. input_boolean.charge_from_grid_automation)."""
+        """Grid charging as the followed helper says (e.g. input_boolean.battery_grid_charging)."""
         ent = self.conf.get(CONF_GRID_CHARGING_ENTITY)
         if not ent or (state := self.hass.states.get(ent)) is None or state.state not in ("on", "off"):
             return None

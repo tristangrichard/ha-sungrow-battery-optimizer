@@ -49,12 +49,12 @@ def set_entities(hass: HomeAssistant) -> None:
         "switch.export_power_limit",
         "number.export_power_limit",
         "number.max_discharge",
-        "input_datetime.next_charge_from_grid",
-        "input_datetime.next_charge_from_grid_end",
+        "input_datetime.battery_charge_start",
+        "input_datetime.battery_charge_end",
     ):
         hass.states.async_set(e, "1")
     hass.states.async_set("select.mode", "Auto", {"options": ["Charge", "Auto", "Discharge"]})
-    hass.states.async_set("input_select.battery_controller", "Rules", {"options": ["Rules", "Optimiser"]})
+    hass.states.async_set("input_select.battery_mode", "Manual", {"options": ["Manual", "Optimizer"]})
 
 
 async def battery_step(hass: HomeAssistant, adapter: str = "generic"):
@@ -80,15 +80,15 @@ async def test_full_flow_sungrow(hass: HomeAssistant):
     r = await hass.config_entries.flow.async_configure(
         r["flow_id"],
         {
-            "next_charge_start_helper": "input_datetime.next_charge_from_grid",
-            "control_entity": "input_select.battery_controller",
-            "control_on_option": "Optimiser",
-            "control_off_option": "Rules",
+            "next_charge_start_helper": "input_datetime.battery_charge_start",
+            "control_entity": "input_select.battery_mode",
+            "control_on_option": "Optimizer",
+            "control_off_option": "Manual",
         },
     )
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert r["title"] == "Home battery"
-    assert r["options"]["control_on_option"] == "Optimiser"
+    assert r["options"]["control_on_option"] == "Optimizer"
     assert r["options"]["max_discharge_entity"] == "number.battery_max_discharge_power"
     assert r["options"]["no_discharge_from"] == "10:00:00"
 
@@ -114,9 +114,7 @@ async def test_generic_select_needs_options(hass: HomeAssistant):
     r = await hass.config_entries.flow.async_configure(
         r["flow_id"], {**inverter, "charge_option": "Charge", "idle_option": "Auto"}
     )
-    r = await hass.config_entries.flow.async_configure(
-        r["flow_id"], {"control_entity": "input_select.battery_controller"}
-    )
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"control_entity": "input_select.battery_mode"})
     assert r["errors"] == {"control_on_option": "control_options_needed"}
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.CREATE_ENTRY
@@ -233,17 +231,17 @@ async def test_rejects_control_options_the_select_doesnt_have(hass: HomeAssistan
     r = await hass.config_entries.flow.async_configure(r["flow_id"], PLANNING)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     helpers = {
-        "control_entity": "input_select.battery_controller",
-        "control_on_option": "Optimizer",
-        "control_off_option": "Rules",
+        "control_entity": "input_select.battery_mode",
+        "control_on_option": "Automatic",
+        "control_off_option": "Manual",
     }
     r = await hass.config_entries.flow.async_configure(r["flow_id"], helpers)
     assert r["errors"] == {"control_on_option": "option_unknown"}
     r = await hass.config_entries.flow.async_configure(
         r["flow_id"],
         {
-            "next_charge_start_helper": "input_datetime.next_charge_from_grid",
-            "next_charge_end_helper": "input_datetime.next_charge_from_grid",
+            "next_charge_start_helper": "input_datetime.battery_charge_start",
+            "next_charge_end_helper": "input_datetime.battery_charge_start",
         },
     )
     assert r["errors"] == {"next_charge_end_helper": "same_entity"}

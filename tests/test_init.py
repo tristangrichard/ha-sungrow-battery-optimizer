@@ -278,8 +278,8 @@ async def test_publishes_the_plan_sensors(hass_tz, calls):
 async def test_follows_and_updates_existing_helpers(hass_tz, calls):
     hass = hass_tz
     set_states(hass)
-    hass.states.async_set("input_select.battery_controller", "Rules")
-    hass.states.async_set("input_boolean.charge_from_grid_automation", "on")
+    hass.states.async_set("input_select.battery_mode", "Manual")
+    hass.states.async_set("input_boolean.battery_grid_charging", "on")
     datetimes = async_mock_service(hass, "input_datetime", "set_datetime")
     numbers = async_mock_service(hass, "input_number", "set_value")
     entry = MockConfigEntry(
@@ -288,13 +288,13 @@ async def test_follows_and_updates_existing_helpers(hass_tz, calls):
         data={},
         options={
             **OPTIONS,
-            "next_charge_start_helper": "input_datetime.next_charge_from_grid",
-            "next_charge_end_helper": "input_datetime.next_charge_from_grid_end",
-            "target_level_helper": "input_number.target_soc",
-            "grid_charging_entity": "input_boolean.charge_from_grid_automation",
-            "control_entity": "input_select.battery_controller",
-            "control_on_option": "Optimiser",
-            "control_off_option": "Rules",
+            "next_charge_start_helper": "input_datetime.battery_charge_start",
+            "next_charge_end_helper": "input_datetime.battery_charge_end",
+            "target_level_helper": "input_number.battery_charge_target",
+            "grid_charging_entity": "input_boolean.battery_grid_charging",
+            "control_entity": "input_select.battery_mode",
+            "control_on_option": "Optimizer",
+            "control_off_option": "Manual",
         },
     )
     entry.add_to_hass(hass)
@@ -303,19 +303,22 @@ async def test_follows_and_updates_existing_helpers(hass_tz, calls):
     assert hass.states.get("switch.battery_control").state == "off"
     assert datetimes == [], "helpers are left alone in shadow mode"
 
-    hass.states.async_set("input_select.battery_controller", "Optimiser")
+    hass.states.async_set("input_select.battery_mode", "Optimizer")
     await hass.async_block_till_done()
     assert hass.states.get("switch.battery_control").state == "on"
     assert ("select.battery_forced_charge_discharge", "Forced charge") in writes(calls)
     assert {c.data["entity_id"] for c in datetimes} == {
-        "input_datetime.next_charge_from_grid",
-        "input_datetime.next_charge_from_grid_end",
+        "input_datetime.battery_charge_start",
+        "input_datetime.battery_charge_end",
     }
-    start = next(c for c in datetimes if c.data["entity_id"].endswith("grid")).data["datetime"]
+    start = next(c for c in datetimes if c.data["entity_id"].endswith("start")).data["datetime"]
     assert start.startswith("2026-12-10 02:")
-    assert numbers[0].data == {"entity_id": "input_number.target_soc", "value": entry.runtime_data.charge.target_level}
+    assert numbers[0].data == {
+        "entity_id": "input_number.battery_charge_target",
+        "value": entry.runtime_data.charge.target_level,
+    }
 
-    hass.states.async_set("input_boolean.charge_from_grid_automation", "off")
+    hass.states.async_set("input_boolean.battery_grid_charging", "off")
     await hass.async_block_till_done()
     assert hass.states.get("switch.battery_grid_charging").state == "off"
     assert ("select.battery_forced_charge_discharge", "Stop (default)") in writes(calls)

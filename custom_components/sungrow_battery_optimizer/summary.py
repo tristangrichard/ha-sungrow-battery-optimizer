@@ -98,9 +98,9 @@ def grid_charge_plan(
 def helper_values(
     next_window: Any, charge: ChargeState | None, tz: tzinfo, *, level: float | None = None, now: int | None = None
 ) -> dict[str, Any]:
-    """What "Plan cheapest charge" puts in input_datetime.next_charge_from_grid / _end and
-    input_number.target_soc: the running charge, else the next window, else 1970 and 0. A window
-    that has started with its target already reached counts as nothing planned, as there."""
+    """What goes in the linked start, end and target helpers: the running charge, else the next
+    window, else 1970 and 0. A window that has started with its target already reached counts as
+    nothing planned."""
 
     def local(ms: int) -> str:
         return datetime.fromtimestamp(ms / 1000, tz).strftime("%Y-%m-%d %H:%M:%S")

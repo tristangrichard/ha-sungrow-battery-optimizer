@@ -54,7 +54,7 @@
           "capacity_entity": "Optional, kWh: overrides the capacity above when available.",
           "reserve_pct": "Share of the capacity the inverter never discharges.",
           "min_charge_w": "Grid charges are sent at no less than this.",
-          "charge_efficiency": "Grid to battery (0.94 measured on a Sungrow SH10RT).",
+          "charge_efficiency": "Share of the energy taken from the grid that ends up in the battery.",
           "discharge_efficiency": "Battery to house."
         }
       },
@@ -127,10 +127,10 @@
           "next_charge_start_helper": "Optional input_datetime set to the running or next grid charge's start (1970-01-01 00:00:00 when there is none). Written only while Control is on.",
           "next_charge_end_helper": "Optional input_datetime for its end.",
           "target_level_helper": "Optional input_number for its target level.",
-          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.charge_from_grid_automation): the Grid charging switch follows it and sets it.",
-          "control_entity": "Optional input_select (e.g. input_select.battery_controller): Control is on while it shows the option below, and the Control switch sets it.",
-          "control_on_option": "For example Optimiser.",
-          "control_off_option": "For example Rules."
+          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.battery_grid_charging): the Grid charging switch follows it and sets it.",
+          "control_entity": "Optional input_select (e.g. input_select.battery_mode): Control is on while it shows the option below, and the Control switch sets it.",
+          "control_on_option": "For example Optimizer.",
+          "control_off_option": "For example Manual."
         }
       }
     },
@@ -199,7 +199,7 @@
           "capacity_entity": "Optional, kWh: overrides the capacity above when available.",
           "reserve_pct": "Share of the capacity the inverter never discharges.",
           "min_charge_w": "Grid charges are sent at no less than this.",
-          "charge_efficiency": "Grid to battery (0.94 measured on a Sungrow SH10RT).",
+          "charge_efficiency": "Share of the energy taken from the grid that ends up in the battery.",
           "discharge_efficiency": "Battery to house."
         }
       },
@@ -271,10 +271,10 @@
           "next_charge_start_helper": "Optional input_datetime set to the running or next grid charge's start (1970-01-01 00:00:00 when there is none). Written only while Control is on.",
           "next_charge_end_helper": "Optional input_datetime for its end.",
           "target_level_helper": "Optional input_number for its target level.",
-          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.charge_from_grid_automation): the Grid charging switch follows it and sets it.",
-          "control_entity": "Optional input_select (e.g. input_select.battery_controller): Control is on while it shows the option below, and the Control switch sets it.",
-          "control_on_option": "For example Optimiser.",
-          "control_off_option": "For example Rules."
+          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.battery_grid_charging): the Grid charging switch follows it and sets it.",
+          "control_entity": "Optional input_select (e.g. input_select.battery_mode): Control is on while it shows the option below, and the Control switch sets it.",
+          "control_on_option": "For example Optimizer.",
+          "control_off_option": "For example Manual."
         }
       }
     },

@@ -75,7 +75,7 @@ Each step checks what you enter before moving on, during setup and under **Confi
 - The no-discharge window needs both a start and an end, and they must differ. The full-by-morning hour is a whole hour.
 - A select's two options (charge and stop, or on and off) must both be given, must differ and must be options the select offers.
 
-Measured on a Sungrow SH10RT with a 9.6 kWh battery: 94% charge efficiency. Discharge measured 88%; 95% is the default, which keeps the plan from holding the battery too eagerly. Standby draw is about 65 W.
+The efficiencies default to 94% for charging and 95% for discharging. A lower discharge efficiency makes the plan hold the battery back more often.
 
 ## Entities
 
@@ -133,7 +133,7 @@ The **Existing helpers** step links the planner to helpers you may already have 
 
 - **Next charge start and end** (`input_datetime`) and **charge target** (`input_number`). While Control is on, they show the running or next grid charge, or `1970-01-01 00:00:00` and 0 when none is planned.
 - **Grid charging follows** an `input_boolean`. The Grid charging switch follows it and sets it.
-- **Control follows** an `input_select`. Control is on while it shows the option you choose (for example `Optimiser`), and the Control switch sets it.
+- **Control follows** an `input_select`. Control is on while it shows the option you choose (for example `Optimizer`), and the Control switch sets it.
 
 Large attributes (the plan's steps, decisions, windows, lines) are kept out of the recorder.
 
@@ -180,8 +180,6 @@ Pick these entities yourself:
 Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. It then searches all battery levels in 0.1 kWh steps for the cheapest path, within the power limits, the reserve, the no-discharge window, the main fuse and the full-by-morning guardrail. It never plans selling from the battery.
 
 Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency. A quarter whose house load is below one level step is held rather than covered from the battery when that energy would only be bought back later.
-
-The planner has driven a 9.6 kWh Sungrow battery since December 2026.
 
 ## Development
 
