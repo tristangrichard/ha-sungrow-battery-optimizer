@@ -362,7 +362,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 tuple((a, b) for a, b in saved["weekday"]),
                 None if weekend is None else tuple((a, b) for a, b in weekend),
             )
-        self.update_schedule()
+        if self.update_schedule():
+            await self._async_save_state()  # so a restart has them before the sensors are back
         if not self.history:
             await self._async_bootstrap_history()
 

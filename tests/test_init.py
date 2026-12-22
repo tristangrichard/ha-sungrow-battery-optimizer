@@ -693,3 +693,18 @@ async def test_weekend_windows_follow_the_weekend_switch(hass_tz, calls, freezer
     hass.states.async_set("binary_sensor.weekend", "off")
     await hass.async_block_till_done()
     assert entry.runtime_data.discharge_schedule.blocks(saturday, tz), "off: the weekday windows count"
+
+
+async def test_discharge_windows_are_saved_when_first_read(hass_tz, calls, hass_storage):
+    hass = hass_tz
+    set_states(hass)
+    set_windows(hass)
+    entry = await setup(hass)
+    key = f"{DOMAIN}.{entry.entry_id}.state"
+    assert hass_storage[key]["data"]["discharge_schedule"] is None
+    # Chosen later: nothing else about the planner changes, so nothing else saves its state.
+    hass.config_entries.async_update_entry(entry, options={**entry.options, **WINDOWS})
+    await hass.async_block_till_done()
+    assert entry.runtime_data.discharge_schedule is not None
+    saved = hass_storage[key]["data"]["discharge_schedule"]
+    assert saved == {"weekday": [[960, 1440], [0, 600]], "weekend": [[0, 1440]]}
