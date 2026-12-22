@@ -7,11 +7,13 @@ import math
 
 from custom_components.sungrow_battery_optimizer.optimizer import QUARTER_MS
 from custom_components.sungrow_battery_optimizer.planner import (
+    DischargeSchedule,
     PlannerInputs,
     PlannerSettings,
     build_quarters,
     in_window,
     make_plan,
+    parse_window,
 )
 
 from .helpers import TZ, local_ms
@@ -101,3 +103,43 @@ def test_inverter_draw_is_planned_on_top_of_the_house_load():
     qs = build_quarters(inputs(now, prices(now, lambda h: 1.0), inverter_draw_w=120), SETTINGS, TZ)
     assert math.isclose(qs[0].load_kwh, 0.25 + 0.03), "the measured quarter"
     assert math.isclose(qs[1].load_kwh, 0.25 + 0.03), "the learned quarters"
+
+
+def test_parses_the_inverters_windows():
+    assert parse_window("16:00-24:00") == (960, 1440)
+    assert parse_window("00:00-10:30") == (0, 630)
+    for bad in (None, "", "unknown", "unavailable", "16:00", "25:00-26:00", "10:61-12:00", "24:01-24:30"):
+        assert parse_window(bad) is None
+
+
+def blocked(schedule: DischargeSchedule, day: int) -> list[int]:
+    """The blocked hours of a day in December 2026 (the 10th is a Thursday)."""
+    return [h for h in range(24) if schedule.blocks(local_ms(2026, 12, day, h, 0), TZ)]
+
+
+def test_inverter_discharge_schedule():
+    day, night = (960, 1440), (0, 600)
+    unused = (0, 0)
+    assert blocked(DischargeSchedule((day, night)), 10) == list(range(10, 16))
+    assert blocked(DischargeSchedule(((0, 1440), unused)), 10) == []
+    assert blocked(DischargeSchedule((day, unused)), 10) == list(range(16)), "an unused window adds nothing"
+    assert blocked(DischargeSchedule((unused, unused)), 10) == [], "a schedule that was never set"
+    assert blocked(DischargeSchedule(((1320, 360),)), 10) == list(range(6, 22)), "past midnight"
+
+
+def test_weekend_windows_only_count_on_saturday_and_sunday():
+    s = DischargeSchedule(((960, 1440), (0, 600)), ((0, 1440),))
+    assert [bool(blocked(s, d)) for d in (11, 12, 13, 14)] == [True, False, False, True]
+    follows = DischargeSchedule(((960, 1440), (0, 600)))
+    assert blocked(follows, 12) == list(range(10, 16))
+
+
+def test_the_schedule_replaces_the_typed_window():
+    now = local_ms(2026, 12, 10, 1, 0)
+    buy = prices(now, lambda h: 1.0, hours=23)
+    typed = [q.start for q in make_plan(inputs(now, buy), SETTINGS, TZ).quarters if q.no_discharge]
+    assert len(typed) == 24, "10:00-16:00"
+    same = PlannerSettings(**{**SETTINGS.__dict__, "discharge_schedule": DischargeSchedule(((960, 1440), (0, 600)))})
+    assert [q.start for q in make_plan(inputs(now, buy), same, TZ).quarters if q.no_discharge] == typed
+    free = PlannerSettings(**{**SETTINGS.__dict__, "discharge_schedule": DischargeSchedule(((0, 1440),))})
+    assert not any(q.no_discharge for q in make_plan(inputs(now, buy), free, TZ).quarters)

@@ -119,8 +119,8 @@ def writes(calls) -> list[tuple]:
     return out
 
 
-async def setup(hass: HomeAssistant) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, title="Battery", data={}, options=OPTIONS)
+async def setup(hass: HomeAssistant, **options) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN, title="Battery", data={}, options={**OPTIONS, **options})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -623,3 +623,76 @@ async def test_load_percentile_can_be_set_while_switched_off(hass_tz, calls):
     await set_percentile(hass, 80)
     assert float(hass.states.get(NUMBER).state) == 80
     assert entry.options["load_percentile"] == 80
+
+
+WINDOWS = {
+    "no_discharge_from": "12:00:00",
+    "no_discharge_to": "14:00:00",
+    "discharge_window_entities": ["sensor.weekday_1", "sensor.weekday_2"],
+    "weekend_discharge_window_entities": ["sensor.weekend_1"],
+    "weekend_schedule_entity": "binary_sensor.weekend",
+}
+
+
+def set_windows(hass: HomeAssistant, first="16:00-24:00", second="00:00-10:00", weekend="00:00-24:00", flag="on"):
+    hass.states.async_set("sensor.weekday_1", first)
+    hass.states.async_set("sensor.weekday_2", second)
+    hass.states.async_set("sensor.weekend_1", weekend)
+    hass.states.async_set("binary_sensor.weekend", flag)
+
+
+def blocked_hours(entry) -> set[int]:
+    """The local hours of the plan in which the inverter won't discharge."""
+    quarters = entry.runtime_data.snapshot.plan.quarters
+    return {dt_util.as_local(dt_util.utc_from_timestamp(q.start / 1000)).hour for q in quarters if q.no_discharge}
+
+
+async def test_plan_follows_the_inverters_discharge_windows(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    set_windows(hass)
+    entry = await setup(hass, **WINDOWS)
+    assert blocked_hours(entry) == set(range(10, 16)), "the inverter's windows, not the typed 12:00-14:00"
+    assert hass.states.get("sensor.battery_plan").attributes["no_discharge_source"] == "inverter"
+    before = entry.runtime_data.snapshot.plan
+
+    hass.states.async_set("sensor.weekday_1", "18:00-24:00")
+    await hass.async_block_till_done()
+    assert blocked_hours(entry) == set(range(10, 18)), "planned again at once"
+    changed = entry.runtime_data.snapshot.plan
+    assert changed is not before
+
+    set_windows(hass, "unavailable", "unavailable", "unavailable", "unavailable")
+    await hass.async_block_till_done()
+    assert entry.runtime_data.snapshot.plan is changed, "no new plan for sensors that dropped out"
+    await entry.runtime_data.async_plan("test")
+    assert blocked_hours(entry) == set(range(10, 18)), "the last known windows stay"
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert blocked_hours(entry) == set(range(10, 18)), "over a restart too"
+
+
+async def test_typed_window_until_the_inverters_have_been_read(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    set_windows(hass, second="unknown")
+    entry = await setup(hass, **WINDOWS)
+    assert blocked_hours(entry) == {12, 13}
+    assert hass.states.get("sensor.battery_plan").attributes["no_discharge_source"] == "options"
+    set_windows(hass)
+    await hass.async_block_till_done()
+    assert blocked_hours(entry) == set(range(10, 16))
+
+
+async def test_weekend_windows_follow_the_weekend_switch(hass_tz, calls, freezer):
+    hass = hass_tz
+    set_states(hass)
+    set_windows(hass)
+    entry = await setup(hass, **WINDOWS)
+    schedule = entry.runtime_data.discharge_schedule
+    saturday = int(datetime(2026, 12, 12, 12, 0, tzinfo=dt_util.UTC).timestamp() * 1000)
+    tz = dt_util.get_default_time_zone()
+    assert not schedule.blocks(saturday, tz)
+    hass.states.async_set("binary_sensor.weekend", "off")
+    await hass.async_block_till_done()
+    assert entry.runtime_data.discharge_schedule.blocks(saturday, tz), "off: the weekday windows count"

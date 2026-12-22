@@ -32,6 +32,7 @@ from .const import (
     CONF_CONTROL_OFF_OPTION,
     CONF_CONTROL_ON_OPTION,
     CONF_DISCHARGE_EFFICIENCY,
+    CONF_DISCHARGE_WINDOWS,
     CONF_ENERGY_ENTITY,
     CONF_EV_POWER_ENTITY,
     CONF_EV_THRESHOLD_W,
@@ -61,6 +62,8 @@ from .const import (
     CONF_SOLAR_POWER_ENTITY,
     CONF_SOLAR_SAFETY_FACTOR,
     CONF_WEAR_COST,
+    CONF_WEEKEND_SCHEDULE,
+    CONF_WEEKEND_WINDOWS,
     DECISION_LOG_MAX,
     DEFAULTS,
     DOMAIN,
@@ -72,7 +75,7 @@ from .const import (
 )
 from .executor import ChargeState, Decision, decide, export_limited, next_window, plan_is_fresh
 from .optimizer import QUARTER_MS, build_load_profile
-from .planner import Plan, PlannerInputs, PlannerSettings, lookup, make_plan
+from .planner import DischargeSchedule, Plan, PlannerInputs, PlannerSettings, Window, lookup, make_plan, parse_window
 from .savings import Flow, InverterDraw, SavingsLedger
 from .sources import merge_prices, merge_solar
 from .summary import (
@@ -169,6 +172,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.snapshot = Snapshot()
         self._replan_tried: int | None = None
         self._ev_charging: bool | None = None
+        self.discharge_schedule: DischargeSchedule | None = None  # as last read from the inverter
         self._unsubs: list[Any] = []
         self._unsub_started: Callable[[], None] | None = None
         self._restored_log: list | None = None
@@ -216,9 +220,48 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             night_end_hour=int(c[CONF_NIGHT_END_HOUR]),
             no_discharge_from=_time(c.get(CONF_NO_DISCHARGE_FROM)),
             no_discharge_to=_time(c.get(CONF_NO_DISCHARGE_TO)),
+            discharge_schedule=self.discharge_schedule,
             main_fuse_kw=float(fuse) if fuse else None,
             ev_threshold_w=float(c[CONF_EV_THRESHOLD_W]),
         )
+
+    @property
+    def window_entities(self) -> list[str]:
+        """Entities that hold the inverter's discharge schedule."""
+        c = self.conf
+        if not c.get(CONF_DISCHARGE_WINDOWS):
+            return []
+        flag = c.get(CONF_WEEKEND_SCHEDULE)
+        return [*c[CONF_DISCHARGE_WINDOWS], *(c.get(CONF_WEEKEND_WINDOWS) or []), *([flag] if flag else [])]
+
+    def _read_windows(self, ids: list[str]) -> tuple[Window, ...] | None:
+        """The windows of these sensors, None unless every one can be read."""
+        windows = [parse_window(s.state if (s := self.hass.states.get(e)) else None) for e in ids]
+        return None if None in windows else tuple(w for w in windows if w is not None)
+
+    def _read_schedule(self) -> DischargeSchedule | None:
+        """The inverter's discharge schedule, None when it can't be read now."""
+        c = self.conf
+        if not c.get(CONF_DISCHARGE_WINDOWS) or (weekday := self._read_windows(c[CONF_DISCHARGE_WINDOWS])) is None:
+            return None
+        if not c.get(CONF_WEEKEND_WINDOWS):
+            return DischargeSchedule(weekday)
+        if flag := c.get(CONF_WEEKEND_SCHEDULE):
+            state = self.hass.states.get(flag)
+            if state is None or state.state not in ("on", "off"):
+                return None
+            if state.state == "off":
+                return DischargeSchedule(weekday)
+        weekend = self._read_windows(c[CONF_WEEKEND_WINDOWS])
+        return None if weekend is None else DischargeSchedule(weekday, weekend)
+
+    def update_schedule(self) -> bool:
+        """Take over the inverter's schedule. While it can't be read, the last one stays. True if it changed."""
+        schedule = self._read_schedule()
+        if schedule is None or schedule == self.discharge_schedule:
+            return False
+        self.discharge_schedule = schedule
+        return True
 
     @property
     def full_discharge_w(self) -> int:
@@ -322,6 +365,13 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             self.charge = ChargeState(**charge)
         if isinstance(state.get("plan_log"), list):
             self.describer.log = state["plan_log"]
+        if self.window_entities and (saved := state.get("discharge_schedule")):
+            weekend = saved.get("weekend")
+            self.discharge_schedule = DischargeSchedule(
+                tuple((a, b) for a, b in saved["weekday"]),
+                None if weekend is None else tuple((a, b) for a, b in weekend),
+            )
+        self.update_schedule()
         if (followed := self._followed_control()) is not None:
             self.snapshot.control_enabled = followed
         if (allowed := self._followed_grid_charging()) is not None:
@@ -339,6 +389,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.conf.get(CONF_EV_POWER_ENTITY),
                 self.conf.get(CONF_CONTROL_ENTITY),
                 self.conf.get(CONF_GRID_CHARGING_ENTITY),
+                *self.window_entities,
             )
             if e
         ]
@@ -380,6 +431,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 "plan_log": self.describer.log,
                 "grid_charging_allowed": self.snapshot.grid_charging_allowed,
                 "charge": self.charge.as_dict() if self.charge else None,
+                "discharge_schedule": asdict(self.discharge_schedule) if self.discharge_schedule else None,
             }
         )
 
@@ -885,6 +937,11 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             except Exception as err:
                 _LOGGER.warning("Updating %s failed: %s", ent, err)
 
+    async def _async_new_schedule(self) -> None:
+        """The inverter's discharge schedule changed: keep it, and plan with it."""
+        await self._async_save_state()
+        await self.async_plan("discharge schedule")
+
     @callback
     def _state_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
@@ -897,6 +954,10 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 allowed := self._followed_grid_charging()
             ) is not None and allowed != self.snapshot.grid_charging_allowed:
                 self.hass.async_create_task(self.async_set_grid_charging(allowed))
+            return
+        if entity_id in self.window_entities:
+            if self.update_schedule():
+                self.hass.async_create_task(self._async_new_schedule())
             return
         if entity_id == self.conf.get(CONF_EV_POWER_ENTITY):
             charging = self.ev_charging()

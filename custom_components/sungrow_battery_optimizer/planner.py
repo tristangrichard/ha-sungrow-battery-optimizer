@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, time, tzinfo
 import math
+import re
 from typing import Any
 
 from .optimizer import (
@@ -33,6 +34,39 @@ HOLD_W = 10  # discharge limit that holds the battery (Sungrow's lowest useful v
 DAY_MS = 24 * 3600 * 1000
 
 
+Window = tuple[int, int]  # minutes of the day, [start, end)
+
+
+def parse_window(text: str | None) -> Window | None:
+    """``16:00-24:00`` as minutes of the day; None when it isn't a window."""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", (text or "").strip())
+    if not m:
+        return None
+    h1, m1, h2, m2 = map(int, m.groups())
+    start, end = h1 * 60 + m1, h2 * 60 + m2
+    if m1 > 59 or m2 > 59 or start > 1440 or end > 1440:
+        return None
+    return start, end
+
+
+@dataclass(frozen=True)
+class DischargeSchedule:
+    """The hours the inverter may discharge the battery, from its own schedule."""
+
+    weekday: tuple[Window, ...]
+    weekend: tuple[Window, ...] | None = None  # None: Saturday and Sunday follow the weekday windows
+
+    def blocks(self, ms: int, tz: tzinfo) -> bool:
+        """The inverter won't discharge at this time."""
+        d = datetime.fromtimestamp(ms / 1000, tz)
+        windows = self.weekend if self.weekend is not None and d.weekday() >= 5 else self.weekday
+        # An unused window starts and ends at the same time. An inverter whose schedule was never
+        # set has only those, and discharges at any time.
+        used = [(a, b) for a, b in windows if a != b]
+        t = d.hour * 60 + d.minute
+        return bool(used) and not any(a <= t < b if a < b else (t >= a or t < b) for a, b in used)
+
+
 @dataclass
 class PlannerSettings:
     """Everything about the battery and the house that doesn't change every quarter."""
@@ -49,6 +83,7 @@ class PlannerSettings:
     night_end_hour: int = 6
     no_discharge_from: time | None = None
     no_discharge_to: time | None = None
+    discharge_schedule: DischargeSchedule | None = None  # replaces the no-discharge window
     main_fuse_kw: float | None = None
     ev_threshold_w: float = 10.0
 
@@ -177,7 +212,11 @@ def build_quarters(inputs: PlannerInputs, settings: PlannerSettings, tz: tzinfo)
                 sell=sell if sell is not None else 0.0,
                 pv_kwh=inputs.pv_kwh.get(t, 0.0),
                 load_kwh=load,
-                no_discharge=in_window(t, tz, settings.no_discharge_from, settings.no_discharge_to),
+                no_discharge=(
+                    schedule.blocks(t, tz)
+                    if (schedule := settings.discharge_schedule) is not None
+                    else in_window(t, tz, settings.no_discharge_from, settings.no_discharge_to)
+                ),
             )
         )
         t += QUARTER_MS

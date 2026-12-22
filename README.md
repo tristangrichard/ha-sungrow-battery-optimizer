@@ -16,7 +16,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 - **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
 - **Limits export when the export price is low.** While the export price is at or below a threshold you set (0.02 per kWh by default), export is limited to 0 W, so surplus solar isn't paid away at negative prices. When the price rises, the limit goes back to normal (8000 W by default). This has its own switch.
 - **Full by morning before an expensive day.** When a day's peak price is at least twice the night price (adjustable), the battery is filled by 06:00 whatever the forecast says.
-- **No-discharge window.** If your inverter refuses to discharge at certain hours (for example a discharge schedule set in iSolarCloud), tell the planner and it plans around them.
+- **No-discharge window.** If your inverter refuses to discharge at certain hours (for example a discharge schedule set in iSolarCloud), the planner plans around them. It can read the inverter's own schedule from sensors and follow it when it changes, or you type in the hours.
 - **Main fuse.** The battery never charges from the grid beyond what the main fuse leaves after the car.
 - **Planned and past decisions exposed.** The plan (every quarter, and grouped into segments) and today's decisions, with the battery level at the start and end of each, are published as sensor attributes for dashboards.
 - **Robust writes.** A value written to the inverter is re-sent until the inverter reads it back, for up to 15 minutes. A value that has been confirmed is never re-sent, so your manual changes stay.
@@ -63,7 +63,7 @@ The setup flow has six steps. Everything can be changed later under **Configure*
 | Name and inverter | Sungrow or generic adapter |
 | Prices, solar and load | Buy price entities, sell price entities, solar forecast entities, house load, EV charger power, solar power |
 | Battery | Level sensor and its scale, stored-energy sensor, battery power sensor and its direction, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
-| Planning | Wear cost, no-discharge window, main fuse, full-by-morning peak ratio and hour, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
+| Planning | Wear cost, no-discharge window, discharge window sensors (see below), main fuse, full-by-morning peak ratio and hour, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
 | Inverter entities | The entities the adapter writes, and the normal export limit |
 | Existing helpers | Optional helpers to keep up to date or follow (see below) |
 
@@ -73,9 +73,19 @@ Each step checks what you enter before moving on, during setup and under **Confi
 - Every entity you pick must exist. The battery level must read 0–100 (in %), and the stored-energy and capacity sensors must be in kWh or Wh and not below 0. A sensor that is unavailable at that moment is not checked.
 - The lowest grid charge power can't be above the maximum charge power.
 - The no-discharge window needs both a start and an end, and they must differ. The full-by-morning hour is a whole hour.
+- Discharge window sensors must hold a window like `16:00-24:00`.
 - A select's two options (charge and stop, or on and off) must both be given, must differ and must be options the select offers.
 
 The efficiencies default to 94% for charging and 95% for discharging. A lower discharge efficiency makes the plan hold the battery back more often.
+
+### The inverter's discharge schedule
+
+If your inverter only discharges the battery at certain hours, pick the sensors that show those hours under **Planning**. The [Sungrow Modbus integration](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant) has them where the inverter reports its schedule, and with one such inverter the fields are filled in for you. Check them and save.
+
+- **Discharge windows:** sensors with a window each, like `16:00-24:00`. Outside the windows, the plan doesn't count on the battery.
+- **Weekend discharge windows** and **Weekend schedule on:** the same for Saturday and Sunday, used while the weekend schedule is on. Otherwise the weekend follows the windows above.
+
+A changed window gives a new plan right away. While the sensors can't be read, the last known windows count. The typed no-discharge window is only used until the sensors have been read once. A window that starts and ends at the same time is unused, and if all of them are, the battery may discharge at any time. The planner only reads the schedule and never changes it. The `no_discharge_source` attribute of `sensor.<name>_plan` shows which one is in use (`inverter` or `options`).
 
 ## Entities
 

@@ -64,6 +64,9 @@
           "wear_cost_per_kwh": "Wear cost per kWh",
           "no_discharge_from": "No discharge from",
           "no_discharge_to": "No discharge until",
+          "discharge_window_entities": "Discharge windows",
+          "weekend_discharge_window_entities": "Weekend discharge windows",
+          "weekend_schedule_entity": "Weekend schedule on",
           "main_fuse_kw": "Main fuse limit",
           "full_charge_peak_ratio": "Full-by-morning peak ratio",
           "night_end_hour": "Morning hour",
@@ -76,6 +79,9 @@
         "data_description": {
           "wear_cost_per_kwh": "Cost of each kWh taken out of the battery, so it doesn't cycle for tiny price differences (currency per kWh).",
           "no_discharge_from": "Optional window when the inverter won't discharge the battery (set outside Home Assistant, such as iSolarCloud's discharge schedule). Leave both empty if there is none. Wraps past midnight.",
+          "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change, and they replace the no-discharge window above, which is then only used until they have been read once. The Sungrow Modbus integration's sensors are filled in for you.",
+          "weekend_discharge_window_entities": "Optional: the same for Saturday and Sunday. Without them, the weekend follows the windows above.",
+          "weekend_schedule_entity": "Optional: on while the inverter uses the weekend windows. Without it, they always count.",
           "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
           "full_charge_peak_ratio": "When a day's most expensive quarter after the morning hour costs at least this many times the cheapest quarter before it, the battery must be full at the morning hour. 0 turns it off.",
           "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
@@ -149,7 +155,10 @@
       "min_charge_above_max": "The minimum charge power is above the maximum charge power.",
       "window_needs_both": "Give both the start and the end, or neither.",
       "window_empty": "The start and the end are the same.",
-      "whole_hour": "Use a whole hour."
+      "whole_hour": "Use a whole hour.",
+      "not_a_window": "One of these sensors doesn't hold a window like 16:00-24:00.",
+      "weekday_windows_needed": "The weekend windows need the discharge windows too.",
+      "weekend_windows_needed": "Pick the weekend windows this switches on."
     }
   },
   "options": {
@@ -209,6 +218,9 @@
           "wear_cost_per_kwh": "Wear cost per kWh",
           "no_discharge_from": "No discharge from",
           "no_discharge_to": "No discharge until",
+          "discharge_window_entities": "Discharge windows",
+          "weekend_discharge_window_entities": "Weekend discharge windows",
+          "weekend_schedule_entity": "Weekend schedule on",
           "main_fuse_kw": "Main fuse limit",
           "full_charge_peak_ratio": "Full-by-morning peak ratio",
           "night_end_hour": "Morning hour",
@@ -221,6 +233,9 @@
         "data_description": {
           "wear_cost_per_kwh": "Cost of each kWh taken out of the battery, so it doesn't cycle for tiny price differences (currency per kWh).",
           "no_discharge_from": "Optional window when the inverter won't discharge the battery (set outside Home Assistant, such as iSolarCloud's discharge schedule). Leave both empty if there is none. Wraps past midnight.",
+          "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change, and they replace the no-discharge window above, which is then only used until they have been read once. The Sungrow Modbus integration's sensors are filled in for you.",
+          "weekend_discharge_window_entities": "Optional: the same for Saturday and Sunday. Without them, the weekend follows the windows above.",
+          "weekend_schedule_entity": "Optional: on while the inverter uses the weekend windows. Without it, they always count.",
           "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
           "full_charge_peak_ratio": "When a day's most expensive quarter after the morning hour costs at least this many times the cheapest quarter before it, the battery must be full at the morning hour. 0 turns it off.",
           "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
@@ -293,7 +308,10 @@
       "min_charge_above_max": "The minimum charge power is above the maximum charge power.",
       "window_needs_both": "Give both the start and the end, or neither.",
       "window_empty": "The start and the end are the same.",
-      "whole_hour": "Use a whole hour."
+      "whole_hour": "Use a whole hour.",
+      "not_a_window": "One of these sensors doesn't hold a window like 16:00-24:00.",
+      "weekday_windows_needed": "The weekend windows need the discharge windows too.",
+      "weekend_windows_needed": "Pick the weekend windows this switches on."
     }
   },
   "selector": {

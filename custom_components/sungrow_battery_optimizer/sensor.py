@@ -20,6 +20,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from . import PlannerConfigEntry
+from .const import CONF_NO_DISCHARGE_FROM
 from .coordinator import PlannerCoordinator, Snapshot
 from .entity import PlannerEntity
 from .executor import next_window, plan_is_fresh
@@ -115,6 +116,9 @@ def _plan_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
         "solar_source": s.solar_source,
         "learned_quarters": s.learned_quarters,
         "inverter_draw_w": round(c.inverter_draw.known_w),
+        "no_discharge_source": (
+            "inverter" if c.discharge_schedule else "options" if c.conf.get(CONF_NO_DISCHARGE_FROM) else None
+        ),
         "guardrails": [{"time": _iso(g.time), "soc_kwh": g.soc_kwh} for g in plan.guardrails],
         "segments": [
             {

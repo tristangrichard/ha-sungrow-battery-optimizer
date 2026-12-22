@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.sungrow_battery_optimizer.const import DOMAIN
 
@@ -254,3 +256,123 @@ async def test_sungrow_needs_its_inverter_entities(hass: HomeAssistant):
     r = await hass.config_entries.flow.async_configure(r["flow_id"], PLANNING)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     assert r["errors"] == {"ems_mode_entity": "entity_not_found"}
+
+
+def add_inverter(hass: HomeAssistant, name: str) -> None:
+    """An inverter of the Sungrow Modbus integration with its discharge schedule."""
+    entry = MockConfigEntry(domain="sungrow_modbus")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("x", name)})
+    states = {
+        "weekday_discharge_window_1": "16:00-24:00",
+        "weekday_discharge_window_2": "00:00-10:00",
+        "weekend_discharge_window_1": "00:00-24:00",
+        "weekend_discharge_window_2": "00:00-00:00",
+        "weekend_discharge": "on",
+    }
+    for key, value in states.items():
+        e = er.async_get(hass).async_get_or_create(
+            "binary_sensor" if key == "weekend_discharge" else "sensor",
+            "sungrow_modbus",
+            f"{name}_{key}",
+            suggested_object_id=f"{name}_{key}",
+            translation_key=key,
+            device_id=device.id,
+            config_entry=entry,
+        )
+        hass.states.async_set(e.entity_id, value)
+
+
+def suggested(result) -> dict:
+    """What the form is filled in with."""
+    return {
+        str(k): k.description["suggested_value"]
+        for k in result["data_schema"].schema
+        if k.description and "suggested_value" in k.description
+    }
+
+
+FOUND = {
+    "discharge_window_entities": ["sensor.a_weekday_discharge_window_1", "sensor.a_weekday_discharge_window_2"],
+    "weekend_discharge_window_entities": ["sensor.a_weekend_discharge_window_1", "sensor.a_weekend_discharge_window_2"],
+    "weekend_schedule_entity": "binary_sensor.a_weekend_discharge",
+}
+
+
+async def options_planning(hass: HomeAssistant, entry):
+    """The options flow, at the planning step."""
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], SOURCES)
+    return await hass.config_entries.options.async_configure(r["flow_id"], BATTERY)
+
+
+async def finish_options(hass: HomeAssistant, r, planning: dict) -> None:
+    for step in (planning, {}, {}):
+        r = await hass.config_entries.options.async_configure(r["flow_id"], step)
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+
+async def test_fills_in_the_inverters_windows_until_they_are_emptied(hass: HomeAssistant):
+    set_entities(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="B", options={"adapter": "sungrow", **SOURCES, **BATTERY, **PLANNING})
+    entry.add_to_hass(hass)
+    r = await options_planning(hass, entry)
+    assert not FOUND.keys() & suggested(r).keys(), "nothing to fill in without the integration"
+    await finish_options(hass, r, PLANNING)
+    assert "discharge_window_entities" not in entry.options
+
+    add_inverter(hass, "a")
+    r = await options_planning(hass, entry)
+    assert FOUND.items() <= suggested(r).items()
+    await finish_options(hass, r, {**PLANNING, **FOUND})
+    assert FOUND.items() <= entry.options.items()
+
+    r = await options_planning(hass, entry)
+    await finish_options(hass, r, PLANNING)
+    r = await options_planning(hass, entry)
+    assert not FOUND.keys() & suggested(r).keys(), "emptied fields stay empty"
+
+
+async def test_fills_in_nothing_with_two_inverters(hass: HomeAssistant):
+    add_inverter(hass, "a")
+    add_inverter(hass, "b")
+    r = await battery_step(hass, "sungrow")
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
+    assert not FOUND.keys() & suggested(r).keys()
+
+
+async def test_setup_fills_in_the_inverters_windows(hass: HomeAssistant):
+    add_inverter(hass, "a")
+    r = await battery_step(hass, "sungrow")
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
+    assert FOUND.items() <= suggested(r).items()
+    r = await battery_step(hass, "generic")
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
+    assert not FOUND.keys() & suggested(r).keys(), "only for the Sungrow adapter"
+
+
+@pytest.mark.parametrize(
+    ("change", "errors"),
+    [
+        ({"discharge_window_entities": ["sensor.nope"]}, {"discharge_window_entities": "entity_not_found"}),
+        ({"discharge_window_entities": ["sensor.load_power"]}, {"discharge_window_entities": "not_a_window"}),
+        (
+            {"weekend_discharge_window_entities": ["sensor.a_weekend_discharge_window_1"]},
+            {"discharge_window_entities": "weekday_windows_needed"},
+        ),
+        (
+            {
+                "discharge_window_entities": ["sensor.a_weekday_discharge_window_1"],
+                "weekend_schedule_entity": "binary_sensor.a_weekend_discharge",
+            },
+            {"weekend_discharge_window_entities": "weekend_windows_needed"},
+        ),
+    ],
+)
+async def test_rejects_windows_that_dont_work(hass: HomeAssistant, change, errors):
+    add_inverter(hass, "a")
+    r = await battery_step(hass)
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {**PLANNING, **change})
+    assert r["errors"] == errors

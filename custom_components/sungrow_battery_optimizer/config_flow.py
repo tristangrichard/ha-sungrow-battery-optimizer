@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import selector as sel
+from homeassistant.helpers import entity_registry as er, selector as sel
 import voluptuous as vol
 
 from .const import (
@@ -26,6 +26,7 @@ from .const import (
     CONF_CONTROL_OFF_OPTION,
     CONF_CONTROL_ON_OPTION,
     CONF_DISCHARGE_EFFICIENCY,
+    CONF_DISCHARGE_WINDOWS,
     CONF_ENERGY_ENTITY,
     CONF_EV_POWER_ENTITY,
     CONF_EV_THRESHOLD_W,
@@ -60,6 +61,8 @@ from .const import (
     CONF_SOLAR_POWER_ENTITY,
     CONF_SOLAR_SAFETY_FACTOR,
     CONF_WEAR_COST,
+    CONF_WEEKEND_SCHEDULE,
+    CONF_WEEKEND_WINDOWS,
     DEFAULTS,
     DOMAIN,
     LEVEL_SCALE_ABSOLUTE,
@@ -69,8 +72,10 @@ from .const import (
     POWER_SIGN_DISCHARGING,
     SUNGROW_DEFAULTS,
 )
+from .planner import parse_window
 from .sources import merge_prices
 
+SUNGROW_MODBUS = "sungrow_modbus"  # the Sungrow Modbus integration's domain
 PRICE_DOMAINS = ["sensor", "binary_sensor"]
 
 
@@ -154,6 +159,9 @@ def planning_schema(cur: Mapping[str, Any]) -> vol.Schema:
             _req(CONF_WEAR_COST, cur): _number(0, 10, 0.01),
             _opt(CONF_NO_DISCHARGE_FROM, cur): sel.TimeSelector(),
             _opt(CONF_NO_DISCHARGE_TO, cur): sel.TimeSelector(),
+            _opt(CONF_DISCHARGE_WINDOWS, cur): _entity("sensor", multiple=True),
+            _opt(CONF_WEEKEND_WINDOWS, cur): _entity("sensor", multiple=True),
+            _opt(CONF_WEEKEND_SCHEDULE, cur): _entity(["binary_sensor", "switch", "input_boolean"]),
             _opt(CONF_MAIN_FUSE_KW, cur): _number(0, 1000, 0.01, "kW"),
             _req(CONF_PEAK_RATIO, cur): _number(0, 20, 0.1),
             _req(CONF_NIGHT_END_HOUR, cur): _number(0, 23, 1),
@@ -203,6 +211,34 @@ def helpers_schema(cur: Mapping[str, Any]) -> vol.Schema:
             _opt(CONF_CONTROL_ENTITY, cur): _entity("input_select"),
             _opt(CONF_CONTROL_ON_OPTION, cur): sel.TextSelector(),
             _opt(CONF_CONTROL_OFF_OPTION, cur): sel.TextSelector(),
+        }
+    )
+
+
+def _found_windows(hass: HomeAssistant, cur: Mapping[str, Any]) -> dict[str, Any]:
+    """The Sungrow Modbus integration's discharge schedule, to fill in the form.
+
+    Only until the page has been saved once with them, so fields that were emptied stay empty, and
+    only when there is a single inverter to pick from.
+    """
+    if CONF_DISCHARGE_WINDOWS in cur or cur.get(CONF_ADAPTER, ADAPTER_SUNGROW) != ADAPTER_SUNGROW:
+        return {}
+    found: dict[str, dict[str, str]] = {}
+    for e in er.async_get(hass).entities.values():
+        if e.platform == SUNGROW_MODBUS and e.disabled_by is None and e.device_id and e.translation_key:
+            found.setdefault(e.device_id, {})[f"{e.domain}.{e.translation_key}"] = e.entity_id
+    inverters = [d for d in found.values() if "sensor.weekday_discharge_window_1" in d]
+    if len(inverters) != 1:
+        return {}
+
+    def windows(day: str) -> list[str]:
+        return [e for n in (1, 2) if (e := inverters[0].get(f"sensor.{day}_discharge_window_{n}"))]
+
+    return _clean(
+        {
+            CONF_DISCHARGE_WINDOWS: windows("weekday"),
+            CONF_WEEKEND_WINDOWS: windows("weekend"),
+            CONF_WEEKEND_SCHEDULE: inverters[0].get("binary_sensor.weekend_discharge"),
         }
     )
 
@@ -300,7 +336,24 @@ def _check_battery(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, st
     return {}
 
 
-def _check_planning(data: Mapping[str, Any]) -> dict[str, str]:
+def _check_windows(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
+    """The inverter's discharge schedule: windows like 16:00-24:00."""
+    for key in (CONF_DISCHARGE_WINDOWS, CONF_WEEKEND_WINDOWS):
+        for entity_id in data.get(key) or []:
+            if (state := hass.states.get(entity_id)) is None:
+                return {key: "entity_not_found"}
+            if state.state not in ("unknown", "unavailable") and parse_window(state.state) is None:
+                return {key: "not_a_window"}
+    if (flag := data.get(CONF_WEEKEND_SCHEDULE)) and hass.states.get(flag) is None:
+        return {CONF_WEEKEND_SCHEDULE: "entity_not_found"}
+    if data.get(CONF_WEEKEND_WINDOWS) and not data.get(CONF_DISCHARGE_WINDOWS):
+        return {CONF_DISCHARGE_WINDOWS: "weekday_windows_needed"}
+    if flag and not data.get(CONF_WEEKEND_WINDOWS):
+        return {CONF_WEEKEND_WINDOWS: "weekend_windows_needed"}
+    return {}
+
+
+def _check_planning(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
     start, end = data.get(CONF_NO_DISCHARGE_FROM), data.get(CONF_NO_DISCHARGE_TO)
     if bool(start) != bool(end):
         return {CONF_NO_DISCHARGE_TO if start else CONF_NO_DISCHARGE_FROM: "window_needs_both"}
@@ -308,7 +361,7 @@ def _check_planning(data: Mapping[str, Any]) -> dict[str, str]:
         return {CONF_NO_DISCHARGE_TO: "window_empty"}
     if float(data[CONF_NIGHT_END_HOUR]) != int(float(data[CONF_NIGHT_END_HOUR])):
         return {CONF_NIGHT_END_HOUR: "whole_hour"}
-    return {}
+    return _check_windows(hass, data)
 
 
 def _check_inverter(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
@@ -386,12 +439,17 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
         """Planning settings."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_planning(user_input)
+            errors = _check_planning(self.hass, user_input)
             if not errors:
+                found = _found_windows(self.hass, self.data)
                 self.data.update(_clean(user_input))
+                if found:
+                    self.data.setdefault(CONF_DISCHARGE_WINDOWS, [])  # emptied: don't fill it in again
                 return await self.async_step_inverter()
         return self.async_show_form(
-            step_id="planning", data_schema=planning_schema(user_input or self.data), errors=errors
+            step_id="planning",
+            data_schema=planning_schema(user_input or {**self.data, **_found_windows(self.hass, self.data)}),
+            errors=errors,
         )
 
     async def async_step_inverter(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -469,11 +527,18 @@ class PlannerOptionsFlow(OptionsFlow):
         cur = self._current()
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_planning(user_input)
+            errors = _check_planning(self.hass, user_input)
             if not errors:
+                offered = _found_windows(self.hass, cur) or CONF_DISCHARGE_WINDOWS in cur
                 self._merge(user_input, planning_schema(cur))
+                if offered:
+                    self.data.setdefault(CONF_DISCHARGE_WINDOWS, [])  # emptied: don't fill it in again
                 return await self.async_step_inverter()
-        return self.async_show_form(step_id="planning", data_schema=planning_schema(user_input or cur), errors=errors)
+        return self.async_show_form(
+            step_id="planning",
+            data_schema=planning_schema(user_input or {**cur, **_found_windows(self.hass, cur)}),
+            errors=errors,
+        )
 
     async def async_step_inverter(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The inverter's entities."""
