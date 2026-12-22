@@ -17,5 +17,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/tristangrichard/ha-sungrow-battery-optimizer/issues",
   "requirements": [],
-  "version": "0.4.3"
+  "version": "0.5.0"
 }
