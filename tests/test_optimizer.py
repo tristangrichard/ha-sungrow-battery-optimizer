@@ -169,7 +169,7 @@ def test_fills_overnight_before_expensive_day():
     result = optimise_battery(qs, b, Options(min_soc_at=constraints, terminal_value_per_kwh=2.4 / 0.94))
     assert at(result.steps, 6).soc_start_kwh == 9.6
     assert any(s.start > START + 6 * 4 * Q and s.discharge_kwh > 0 for s in result.steps)
-    unguarded = optimise_battery(qs, b, Options(terminal_value_per_kwh=2.4 / 0.94))
+    unguarded = optimise_battery(qs, b, Options(terminal_value_per_kwh=2.2 / 0.94))
     assert at(unguarded.steps, 6).soc_start_kwh < 9.6
 
 
@@ -245,3 +245,18 @@ def test_covers_a_small_load_that_costs_more_than_the_cheapest_quarter_covered_l
     assert min(covered) == 3.3
     assert result.steps[1].buy == 3.52
     assert result.steps[0].action == "self", "3.47 now beats 3.3 later, even with 3.52 up next"
+
+
+def test_planned_level_follows_the_exact_load():
+    qs = day(start_hour=16, hours=8, buy=lambda h: 3.0, load=lambda h: 0.07)
+    result = optimise_battery(qs, battery(5.04), Options(terminal_value_per_kwh=0))
+    assert segments(result) == ["self"]
+    assert abs(result.end_soc_kwh - (5.04 - 32 * 0.07 / 0.95)) < 0.01, "no rounding to whole steps"
+
+
+def test_saves_energy_for_the_whole_peak():
+    """Enough for the peak alone, not for the cheaper hour before it as well."""
+    qs = day(start_hour=16, hours=5, buy=lambda h: 2.5 if h < 17 else 3.3, load=lambda h: 0.22)
+    result = optimise_battery(qs, battery(0.96 + 17 * 0.22 / 0.95), Options(terminal_value_per_kwh=0))
+    assert sum(s.import_kwh for s in result.steps if s.buy == 3.3) < 0.05  # the reserve rounds up to a whole step
+    assert sum(s.discharge_kwh for s in result.steps if s.buy == 2.5) < 0.3

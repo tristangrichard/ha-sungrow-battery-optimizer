@@ -10,7 +10,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 
 - **Reduces energy cost.** Every quarter of an hour it finds the cheapest way to run the battery over all known prices (today, and tomorrow once published), using dynamic programming over the battery level. It counts charge and discharge losses, a wear cost per kWh, and the value of energy still stored when the prices run out. It compares the plan with plain self-consumption and publishes the estimated saving.
 - **Counts what the battery saves.** With a battery power sensor, it keeps a running total, and daily, monthly and yearly totals, of the money the battery really saved: the price of the grid power it replaced, less what the stored energy cost. It measures the battery itself, so it also counts in shadow mode.
-- **Plans from prices and production.** It reads buy and sell prices, the solar forecast (pessimistic p10 where available) and a house-load profile it learns from your own history. That profile is the 90th percentile per quarter of the day over 14 days, so it plans for a busy house rather than an average one.
+- **Plans from prices and production.** It reads buy and sell prices, the solar forecast (pessimistic p10 where available) and a house-load profile it learns from your own history. That profile is the 60th percentile per quarter of the day over 14 days, a little above the median. You can change the percentile.
 - **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
 - **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
 - **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
@@ -177,9 +177,9 @@ Pick these entities yourself:
 
 ## How the plan works
 
-Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. It then searches all battery levels in 0.1 kWh steps for the cheapest path, within the power limits, the reserve, the no-discharge window, the main fuse and the full-by-morning guardrail. It never plans selling from the battery.
+Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. On top of the house load it adds the inverter's own draw, measured as what the battery gives beyond the house's use while it runs the house (the `inverter_draw_w` attribute of `sensor.<name>_plan`). That needs a battery power sensor and half an hour of discharging; until then it is 0. It then searches for the cheapest path over the battery level, within the power limits, the reserve, the no-discharge window, the main fuse and the full-by-morning guardrail. It never plans selling from the battery.
 
-Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency. A quarter whose house load is below one level step is held rather than covered from the battery when that energy would only be bought back later.
+Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency.
 
 ## Development
 

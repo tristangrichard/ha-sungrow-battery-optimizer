@@ -71,6 +71,7 @@ class PlannerInputs:
     fallback_load_kwh: float = 0.25
     house_w: float | None = None  # measured house load now, without the EV
     ev_w: float = 0.0
+    inverter_draw_w: float = 0.0  # the inverter's own draw, on top of the house load
     capacity_kwh: float | None = None  # measured capacity, overrides the setting
 
 
@@ -187,6 +188,9 @@ def build_quarters(inputs: PlannerInputs, settings: PlannerSettings, tz: tzinfo)
             quarters[0].load_kwh = inputs.house_w / 1000 * 0.25
         if settings.main_fuse_kw is not None:
             quarters[0].max_import_kwh = max(0.0, settings.main_fuse_kw - inputs.ev_w / 1000) * 0.25
+    # The inverter runs from the battery or the grid, whichever runs the house.
+    for q in quarters:
+        q.load_kwh += inputs.inverter_draw_w / 1000 * 0.25
     return quarters
 
 

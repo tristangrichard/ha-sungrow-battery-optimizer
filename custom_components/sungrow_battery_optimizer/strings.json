@@ -79,7 +79,7 @@
           "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
           "full_charge_peak_ratio": "When a day's most expensive quarter after the morning hour costs at least this many times the cheapest quarter before it, the battery must be full at the morning hour. 0 turns it off.",
           "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
-          "load_percentile": "Plans for a busier than usual house: a shortfall at peak prices costs more than spare charge. 50 is the median.",
+          "load_percentile": "How busy a house to plan for, per quarter of the day. 50 is the median. High values add up to far more than the house uses over an evening, so the battery saves energy it never needs.",
           "fallback_load_kw": "Used for quarters of the day with under 3 days of history.",
           "ev_threshold_w": "The car counts as charging above this.",
           "export_limit_below_price": "While the Export limiting switch is on and the export price (from the sell price entities) is at or below this, in your currency per kWh, export is limited to 0 W. 0.02 by default."
@@ -224,7 +224,7 @@
           "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
           "full_charge_peak_ratio": "When a day's most expensive quarter after the morning hour costs at least this many times the cheapest quarter before it, the battery must be full at the morning hour. 0 turns it off.",
           "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
-          "load_percentile": "Plans for a busier than usual house: a shortfall at peak prices costs more than spare charge. 50 is the median.",
+          "load_percentile": "How busy a house to plan for, per quarter of the day. 50 is the median. High values add up to far more than the house uses over an evening, so the battery saves energy it never needs.",
           "fallback_load_kw": "Used for quarters of the day with under 3 days of history.",
           "ev_threshold_w": "The car counts as charging above this.",
           "export_limit_below_price": "While the Export limiting switch is on and the export price (from the sell price entities) is at or below this, in your currency per kWh, export is limited to 0 W. 0.02 by default."

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.sungrow_battery_optimizer.savings import Flow, SavingsLedger
+from custom_components.sungrow_battery_optimizer.savings import Flow, InverterDraw, SavingsLedger
 
 MIN = 60_000
 
@@ -143,3 +143,24 @@ def test_month_and_year_start_again_on_their_first_day():
     x.month = 2
     x.roll("2027-01-01")
     assert (x.total, x.today, x.month, x.year) == (9, 0, 0, 0)
+
+
+def test_measures_the_inverters_own_draw():
+    x = InverterDraw()
+    for _ in range(29):
+        x.sample(Flow(520, 400, 0, 1, 0))
+    assert x.known_w == 0, "not enough samples yet"
+    x.sample(Flow(520, 400, 0, 1, 0))
+    assert x.known_w == pytest.approx(120)
+    for flow in (
+        Flow(10, 400, 0, 1, 0),  # held
+        Flow(-2000, 400, 0, 1, 0),  # charging
+        Flow(4500, 6000, 0, 1, 0),  # the grid helps
+        Flow(2000, 400, 0, 1, 0),  # exporting
+        Flow(520, 700, 300, 1, 0),  # solar
+        Flow(520, None, 0, 1, 0),  # no house meter
+    ):
+        x.sample(flow)
+    assert (x.samples, x.known_w) == (30, pytest.approx(120))
+    assert InverterDraw.load({"watts": x.watts, "samples": x.samples}) == x
+    assert InverterDraw.load(None).known_w == 0

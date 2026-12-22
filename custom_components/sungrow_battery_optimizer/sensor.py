@@ -114,6 +114,7 @@ def _plan_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
         "terminal_value_per_kwh": plan.result.terminal_value_per_kwh,
         "solar_source": s.solar_source,
         "learned_quarters": s.learned_quarters,
+        "inverter_draw_w": round(c.inverter_draw.known_w),
         "guardrails": [{"time": _iso(g.time), "soc_kwh": g.soc_kwh} for g in plan.guardrails],
         "segments": [
             {

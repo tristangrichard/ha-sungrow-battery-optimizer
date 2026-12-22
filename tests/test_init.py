@@ -384,6 +384,11 @@ async def test_counts_savings_in_shadow_mode_and_after_a_reload(hass_tz, calls, 
     assert year.attributes["last_reset"] == "2026-01-01T00:00:00+01:00"
     assert today.attributes["last_reset"] == "2026-12-10T00:00:00+01:00"
     assert writes(calls) == []
+    draw = entry.runtime_data.inverter_draw
+    assert draw.samples >= 30
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.inverter_draw == draw, "kept over a reload"
 
 
 async def test_reload_after_startup_logs_no_error(hass_tz, calls, caplog):
@@ -475,3 +480,15 @@ async def test_renames_the_old_fixed_plan_sensor_ids(hass_tz, calls):
     assert hass.states.get("sensor.battery_grid_charge_plan_2") is None
     assert hass.states.get("sensor.battery_plan_summary") is None
     assert hass.states.get("sensor.my_own_plan_name") is not None, "IDs the user chose are left alone"
+
+
+@pytest.mark.parametrize(("before", "after"), [(90, 60), (75, 75)])
+async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, after):
+    set_states(hass_tz)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Battery", options={**OPTIONS, "load_percentile": before}, version=1, minor_version=1
+    )
+    entry.add_to_hass(hass_tz)
+    assert await hass_tz.config_entries.async_setup(entry.entry_id)
+    assert entry.options["load_percentile"] == after
+    assert entry.minor_version == 2

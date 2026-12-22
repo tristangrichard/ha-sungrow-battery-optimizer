@@ -20,6 +20,11 @@ from typing import Any
 
 MAX_STEP_MS = 5 * 60 * 1000  # longer between two samples (a restart) isn't measured
 EXPORT_MIN_W = 200  # less than this beyond the house's use is the inverter's own draw, not export
+DRAW_MIN_SAMPLES = 30  # minutes of discharging before the measured draw is used
+DRAW_WINDOW = 240  # minutes the average looks back over
+DRAW_MIN_BATTERY_W = 100  # less than this isn't running the house
+DRAW_MAX_SOLAR_W = 20
+DRAW_MAX_W = 300
 
 
 @dataclass
@@ -31,6 +36,39 @@ class Flow:
     solar_w: float
     buy: float
     sell: float
+
+
+@dataclass
+class InverterDraw:
+    """What the battery gives beyond the house's use while it runs the house: the inverter's own draw.
+
+    A running average over the last hours of discharging. The house-load forecast doesn't
+    include it, so the planner adds it.
+    """
+
+    watts: float = 0.0
+    samples: int = 0
+
+    @classmethod
+    def load(cls, data: Mapping[str, Any] | None) -> InverterDraw:
+        """From storage."""
+        data = data or {}
+        return cls(float(data.get("watts", 0.0)), int(data.get("samples", 0)))
+
+    @property
+    def known_w(self) -> float:
+        """The draw in W, 0 until there are enough samples."""
+        return self.watts if self.samples >= DRAW_MIN_SAMPLES else 0.0
+
+    def sample(self, flow: Flow) -> None:
+        """Every minute. Only counts while the battery alone runs the house."""
+        if flow.house_w is None or flow.battery_w < DRAW_MIN_BATTERY_W or flow.solar_w > DRAW_MAX_SOLAR_W:
+            return
+        extra = flow.battery_w + flow.solar_w - flow.house_w
+        if not 0 <= extra <= DRAW_MAX_W:
+            return  # the grid helps, the battery exports, or the readings are from different moments
+        self.samples = min(self.samples + 1, DRAW_WINDOW)
+        self.watts += (extra - self.watts) / self.samples
 
 
 @dataclass

@@ -94,3 +94,10 @@ def test_hourly_prices_cover_four_quarters_and_skip_without_prices():
     hourly = {now + i * 3600000: 2.0 for i in range(5)}
     assert len(build_quarters(inputs(now, hourly), SETTINGS, TZ)) == 20
     assert make_plan(inputs(now, {now + 2 * QUARTER_MS: 2.0}), SETTINGS, TZ) is None, "no price for now"
+
+
+def test_inverter_draw_is_planned_on_top_of_the_house_load():
+    now = local_ms(2026, 11, 28, 1, 0)
+    qs = build_quarters(inputs(now, prices(now, lambda h: 1.0), inverter_draw_w=120), SETTINGS, TZ)
+    assert math.isclose(qs[0].load_kwh, 0.25 + 0.03), "the measured quarter"
+    assert math.isclose(qs[1].load_kwh, 0.25 + 0.03), "the learned quarters"

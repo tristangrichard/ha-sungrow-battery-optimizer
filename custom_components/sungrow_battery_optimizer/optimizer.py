@@ -3,15 +3,16 @@
 Pure Python with no Home Assistant imports, so it can be tested and replayed on its own.
 Units: kWh, kW, price per kWh, epoch milliseconds.
 
-Method: dynamic programming over the battery's stored energy in ``step_kwh`` steps. For every
-quarter it tries every reachable battery level at the end of the quarter and keeps the cheapest
-path. One quarter's cost is grid import x buy price - grid export x sell price + wear on
-discharge.
+Method: dynamic programming over the battery's stored energy. For every quarter it tries
+covering the house, holding, and charging to every reachable level, and keeps the cheapest path.
+The value of stored energy is worked out every ``step_kwh`` and interpolated in between, so the
+planned level follows the exact house load. One quarter's cost is grid import x buy price - grid
+export x sell price + wear on discharge.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 import math
@@ -188,7 +189,7 @@ def _step_cost(
     return cost, import_kwh, export_kwh, max(0, ac_in - max(0, surplus)), ac_out
 
 
-def _classify(step: Step, natural: float, opts: Options) -> tuple[str, float | None]:
+def _classify(step: Step, end: float, natural: float, opts: Options) -> tuple[str, float | None]:
     """What the inverter should do for a planned step, compared with self-consumption.
 
     self, charge (from the grid at power_kw), hold (don't discharge), limit (discharge at most
@@ -197,61 +198,19 @@ def _classify(step: Step, natural: float, opts: Options) -> tuple[str, float | N
     h = opts.quarter_hours
     if step.grid_charge_kwh > opts.step_kwh / 2:
         return "charge", js_round(step.grid_charge_kwh / h)
-    # Battery levels move in whole steps: within one step of self-consumption is self-consumption.
-    if abs(step.soc_end_kwh - natural) <= opts.step_kwh + 1e-9:
+    # Solar charging moves in whole steps: within one step of self-consumption is self-consumption.
+    solar = step.pv_kwh > step.load_kwh and step.grid_charge_kwh <= 1e-6
+    if abs(end - natural) <= (opts.step_kwh if solar else 0) + 1e-6:
         return "self", None
     if step.grid_charge_kwh > 1e-6:
         return "charge", js_round(step.grid_charge_kwh / h)
-    if step.soc_end_kwh > natural:
+    if end > natural:
         if step.discharge_kwh <= 1e-6:
             return "hold", None
         return "limit", js_round(step.discharge_kwh / h)
     if step.discharge_kwh > max(0, step.load_kwh - step.pv_kwh) + 1e-6:
         return "sell", js_round(step.discharge_kwh / h)
     return "export", None
-
-
-def hold_small_loads(
-    steps: list[Step], quarters: Sequence[Quarter], battery: Battery, opts: Options, terminal: float
-) -> None:
-    """Turn a small-load "self" step into a hold when the energy would only be bought back.
-
-    A house load under one level step can't move the planned level, so the plan calls the
-    quarter self-consumption and the inverter lets the battery cover it after all. Such a step
-    becomes a hold when the grid now costs no more than that energy is worth later. When a grid
-    charge comes next, that is the refill price after losses and wear. When a discharge comes
-    first and the battery runs down to the reserve before the next grid charge, it is the lowest
-    price the battery still covers before then: a little more energy stretches the cover at that
-    end, not at the peak. Otherwise the energy is left over and only worth its refill (or, with
-    no grid charge ahead, what energy left at the end of the plan is worth).
-    """
-    eps = 1e-6
-
-    def refill(price_per_kwh_stored: float) -> float:
-        return price_per_kwh_stored / battery.discharge_efficiency + opts.wear_cost_per_kwh
-
-    for t, s in enumerate(steps):
-        if s.action != "self" or quarters[t].no_discharge or s.load_kwh <= s.pv_kwh + eps:
-            continue
-        if s.soc_end_kwh < s.soc_start_kwh - eps or s.discharge_kwh > eps or s.grid_charge_kwh > eps:
-            continue
-        nxt = next((x for x in steps[t + 1 :] if x.grid_charge_kwh > eps or x.discharge_kwh > eps), None)
-        if nxt is None:
-            continue
-        if nxt.grid_charge_kwh > eps:
-            worth = refill(nxt.buy / battery.charge_efficiency)
-        else:
-            k = next((k for k in range(t + 1, len(steps)) if steps[k].grid_charge_kwh > eps), len(steps))
-            runs_empty = any(x.soc_end_kwh <= battery.min_soc_kwh + opts.step_kwh + eps for x in steps[t + 1 : k])
-            if runs_empty:
-                worth = min(x.buy for x in steps[t + 1 : k] if x.discharge_kwh > eps)
-            elif k < len(steps):
-                worth = refill(steps[k].buy / battery.charge_efficiency)
-            else:
-                worth = refill(terminal)
-        if s.buy <= worth + eps:
-            s.action = "hold"
-            s.power_kw = None
 
 
 def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Options | None = None) -> Result:
@@ -262,7 +221,6 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
     levels = math.floor(battery.capacity_kwh / step + 0.5)
     min_level = math.ceil(battery.min_soc_kwh / step - 1e-9)
     n = len(quarters)
-    start_level = max(min_level, min(levels, math.floor(battery.soc_kwh / step + 0.5)))
     terminal = (
         opts.terminal_value_per_kwh
         if opts.terminal_value_per_kwh is not None
@@ -281,69 +239,100 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
         floor_after.append(level)
 
     max_up = math.ceil(battery.max_charge_kw * h * battery.charge_efficiency / step)
-    max_down = math.ceil(battery.max_discharge_kw * h / battery.discharge_efficiency / step)
+    lowest = level_kwh[min_level]
+    highest = level_kwh[levels]
 
-    nxt = [-(level_kwh[i] - battery.min_soc_kwh) * terminal for i in range(levels + 1)]
-    choice: list[list[int]] = [[]] * n
-    for t in range(n - 1, -1, -1):
+    def natural_end(soc: float, q: Quarter) -> float:
+        return min(highest, max(min(soc, lowest), natural_soc(soc, q, battery, h)))
+
+    def targets(soc: float, natural: float, floor: int) -> Iterator[float]:
+        """Levels worth considering for the end of a quarter that starts at soc.
+
+        Self-consumption and holding are exact, so a small load isn't rounded away. Only
+        charging, and selling when allowed, moves to a whole step.
+        """
+        yield max(natural, min(soc, level_kwh[floor]))
+        yield soc
+        first = math.floor(soc / step + 1e-6) + 1
+        for j in range(max(floor, first), min(levels, first + max_up) + 1):
+            if level_kwh[j] - soc >= step / 2 or j == floor:
+                yield level_kwh[j]
+        if opts.allow_battery_export:
+            for j in range(floor, first):
+                yield level_kwh[j]
+
+    def value_at(values: list[float], soc: float) -> float:
+        """The value of a level between two whole steps."""
+        pos = soc / step
+        i = min(levels, math.floor(pos + 1e-6))
+        part = pos - i
+        if part <= 1e-6 or i == levels:
+            return values[i]
+        return values[i] * (1 - part) + values[i + 1] * part
+
+    def best_move(soc: float, t: int, after: list[float]) -> tuple[float, float]:
+        """Lowest cost from quarter t on, and the level that quarter ends at."""
         q = quarters[t]
-        current = [INF] * (levels + 1)
-        best = [-1] * (levels + 1)
-        for i in range(min_level, levels + 1):
-            li = level_kwh[i]
-            natural = natural_soc(li, q, battery, h)
-            for j in range(max(floor_after[t], i - max_down), min(levels, i + max_up) + 1):
-                if not math.isfinite(nxt[j]):
-                    continue
-                c = _step_cost(li, level_kwh[j], q, battery, opts)
-                if c is None:
-                    continue
-                # A tiny nudge towards self-consumption so ties don't trigger needless actions.
-                total = c[0] + nxt[j] + abs(level_kwh[j] - natural) * 1e-6
-                if total < current[i]:
-                    current[i] = total
-                    best[i] = j
-        choice[t] = best
-        nxt = current
+        natural = natural_end(soc, q)
+        best, end = INF, soc
+        for target in targets(soc, natural, floor_after[t]):
+            if target < level_kwh[floor_after[t]] - 1e-6:
+                continue
+            later = value_at(after, target)
+            if not math.isfinite(later):
+                continue
+            c = _step_cost(soc, target, q, battery, opts)
+            if c is None:
+                continue
+            # A tiny nudge towards self-consumption so ties don't trigger needless actions.
+            total = c[0] + later + abs(target - natural) * 1e-6
+            if total < best:
+                best, end = total, target
+        return best, end
 
-    if not math.isfinite(nxt[start_level]):
-        return Result(False, [], None, None, terminal)
+    # values[t][i]: lowest cost from quarter t on, starting it at level i.
+    values = [[INF] * (levels + 1) for _ in range(n)]
+    values.append([-(level_kwh[i] - battery.min_soc_kwh) * terminal for i in range(levels + 1)])
+    for t in range(n - 1, -1, -1):
+        for i in range(min_level, levels + 1):
+            values[t][i] = best_move(level_kwh[i], t, values[t + 1])[0]
 
     steps: list[Step] = []
-    level = start_level
+    soc = max(lowest, min(highest, battery.soc_kwh))
     total_cost = 0.0
     for t in range(n):
         q = quarters[t]
-        j = choice[t][level]
-        cost, imp, exp, grid, dis = _step_cost(level_kwh[level], level_kwh[j], q, battery, opts)  # type: ignore[misc]
-        natural = natural_soc(level_kwh[level], q, battery, h)
+        value, end = best_move(soc, t, values[t + 1])
+        if not math.isfinite(value):
+            return Result(False, [], None, None, terminal)
+        cost, imp, exp, grid, dis = _step_cost(soc, end, q, battery, opts)  # type: ignore[misc]
+        natural = natural_end(soc, q)
         s = Step(
             start=q.start,
             buy=q.buy,
             sell=q.sell,
             pv_kwh=q.pv_kwh,
             load_kwh=q.load_kwh,
-            soc_start_kwh=js_round(level_kwh[level]),
-            soc_end_kwh=js_round(level_kwh[j]),
+            soc_start_kwh=js_round(soc),
+            soc_end_kwh=js_round(end),
             cost=js_round(cost, 4),
             import_kwh=imp,
             export_kwh=exp,
             grid_charge_kwh=grid,
             discharge_kwh=dis,
         )
-        s.action, s.power_kw = _classify(s, natural, opts)
+        s.action, s.power_kw = _classify(s, end, natural, opts)
         steps.append(s)
         total_cost += cost
-        level = j
-    hold_small_loads(steps, quarters, battery, opts, terminal)
+        soc = end
     return Result(
         feasible=True,
         steps=steps,
         total_cost=js_round(total_cost, 2),
         # Net of the energy left above the floor, so plans ending at different levels compare fairly.
-        net_cost=js_round(total_cost - (level_kwh[level] - battery.min_soc_kwh) * terminal, 2),
+        net_cost=js_round(total_cost - (soc - battery.min_soc_kwh) * terminal, 2),
         terminal_value_per_kwh=js_round(terminal, 3),
-        end_soc_kwh=js_round(level_kwh[level]),
+        end_soc_kwh=js_round(soc),
     )
 
 
@@ -504,7 +493,7 @@ def full_charge_constraints(
         per_quarter = (
             math.floor(battery.max_charge_kw * quarter_hours * battery.charge_efficiency / step_kwh + 1e-9) * step_kwh
         )
-        reachable = math.floor(battery.soc_kwh / step_kwh + 0.5) * step_kwh + quarters_left * per_quarter
+        reachable = math.floor(battery.soc_kwh / step_kwh + 1e-6) * step_kwh + quarters_left * per_quarter
         soc = js_round(min(battery.capacity_kwh, reachable), 2)
         constraints.append(MinSoc(time=end, until=end, soc_kwh=soc, peak=peak, night_price=night_price))
     return constraints

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -14,7 +17,10 @@ import voluptuous as vol
 
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
+    CONF_LOAD_PERCENTILE,
+    DEFAULTS,
     DOMAIN,
+    OLD_LOAD_PERCENTILE,
     SERVICE_DISABLE_CONTROL,
     SERVICE_ENABLE_CONTROL,
     SERVICE_PLAN_NOW,
@@ -64,6 +70,27 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Move the house load percentile off its old default.
+
+    The high default made up for a planned battery drain that was too low. With the drain right,
+    it would hold back far too much energy.
+    """
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+
+        def moved(conf: Mapping[str, Any]) -> dict[str, Any]:
+            if conf.get(CONF_LOAD_PERCENTILE) != OLD_LOAD_PERCENTILE:
+                return dict(conf)
+            return {**conf, CONF_LOAD_PERCENTILE: DEFAULTS[CONF_LOAD_PERCENTILE]}
+
+        hass.config_entries.async_update_entry(
+            entry, data=moved(entry.data), options=moved(entry.options), minor_version=2
+        )
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: PlannerConfigEntry) -> bool:
     """Set up from a config entry."""
     _rename_old_plan_sensors(hass, entry)
@@ -109,7 +136,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     from homeassistant.util import dt as dt_util
 
     from .adapters import make_adapter
-    from .const import CONF_MAX_DISCHARGE_KW, DEFAULTS, STORAGE_VERSION
+    from .const import CONF_MAX_DISCHARGE_KW, STORAGE_VERSION
 
     state_store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.state")
     history_store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history")
