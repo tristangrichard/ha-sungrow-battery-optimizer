@@ -220,9 +220,10 @@ def hold_small_loads(
     quarter self-consumption and the inverter lets the battery cover it after all. Such a step
     becomes a hold when the grid now costs no more than that energy is worth later. When a grid
     charge comes next, that is the refill price after losses and wear. When a discharge comes
-    first, it is that discharge's price only if the battery runs down to the reserve before the
-    next grid charge; otherwise the energy is left over and only worth its refill (or, with no
-    grid charge ahead, what energy left at the end of the plan is worth).
+    first and the battery runs down to the reserve before the next grid charge, it is the lowest
+    price the battery still covers before then: a little more energy stretches the cover at that
+    end, not at the peak. Otherwise the energy is left over and only worth its refill (or, with
+    no grid charge ahead, what energy left at the end of the plan is worth).
     """
     eps = 1e-6
 
@@ -243,7 +244,7 @@ def hold_small_loads(
             k = next((k for k in range(t + 1, len(steps)) if steps[k].grid_charge_kwh > eps), len(steps))
             runs_empty = any(x.soc_end_kwh <= battery.min_soc_kwh + opts.step_kwh + eps for x in steps[t + 1 : k])
             if runs_empty:
-                worth = nxt.buy
+                worth = min(x.buy for x in steps[t + 1 : k] if x.discharge_kwh > eps)
             elif k < len(steps):
                 worth = refill(steps[k].buy / battery.charge_efficiency)
             else:
