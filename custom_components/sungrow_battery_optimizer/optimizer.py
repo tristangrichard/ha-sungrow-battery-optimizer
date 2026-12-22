@@ -12,7 +12,7 @@ export x sell price + wear on discharge.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 import math
@@ -20,6 +20,9 @@ from typing import Any
 
 QUARTER_MS = 15 * 60 * 1000
 INF = math.inf
+PART_QUARTERS = 24  # the house-load percentile is taken over six-hour parts of the day
+PART_MIN_DAYS = 5  # days a part needs before it is scaled
+BUSY_MIN, BUSY_MAX = 0.7, 1.5  # a few odd days may not move the forecast further than this
 
 
 def js_round(x: float, digits: int = 2) -> float:
@@ -412,19 +415,27 @@ def build_load_profile(
 ) -> tuple[list[float], int]:
     """House load per local quarter of the day (96 values, kWh) from recorded quarters.
 
-    ``records``: [{"t": epoch ms or ISO string, "house_kwh": float}]. By default the average;
-    with ``percentile`` a high estimate instead. Each quarter pools the recordings within
-    ``window_quarters`` either side. Quarters with fewer than ``min_samples`` use the fallback.
-    Returns (profile, learned quarters).
+    ``records``: [{"t": epoch ms or ISO string, "house_kwh": float}]. Each quarter is the average
+    of the recordings within ``window_quarters`` either side. Quarters with fewer than
+    ``min_samples`` use the fallback. With ``percentile`` each part of the day is then scaled to
+    that percentile of its recorded totals (see ``_busy_factor``). Returns (profile, learned
+    quarters).
+
+    The percentile is of totals, not of single quarters: high quarters don't come all at once, so
+    adding up a percentile per quarter is far off, and how far depends on the house.
     """
     by_quarter: list[list[float]] = [[] for _ in range(96)]
+    by_day: dict[Any, dict[int, float]] = {}
     since = now - days * 24 * 3600 * 1000
     for r in records:
         t = _to_ms(r.get("t"))
         kwh = r.get("house_kwh", r.get("houseKwh"))
         if t is None or not (since <= t < now) or not isinstance(kwh, (int, float)) or not math.isfinite(kwh):
             continue
-        by_quarter[quarter_of_day(t, tz)].append(float(kwh))
+        k = quarter_of_day(t, tz)
+        by_quarter[k].append(float(kwh))
+        by_day.setdefault(_local(t, tz).date(), {})[k] = float(kwh)
+    average = [sum(own) / len(own) if own else 0.0 for own in by_quarter]
     profile = []
     for i, own in enumerate(by_quarter):
         if len(own) < min_samples:
@@ -433,9 +444,31 @@ def build_load_profile(
         pool: list[float] = []
         for k in range(-window_quarters, window_quarters + 1):
             pool.extend(by_quarter[(i + k + 96) % 96])
-        profile.append(sum(pool) / len(pool) if percentile is None else percentile_of(pool, percentile))
+        profile.append(sum(pool) / len(pool))
+    if percentile is not None:
+        for start in range(0, 96, PART_QUARTERS):
+            part = range(start, start + PART_QUARTERS)
+            factor = _busy_factor(by_day.values(), average, part, percentile)
+            for k in part:
+                if len(by_quarter[k]) >= min_samples:
+                    profile[k] *= factor
     learned = sum(1 for q in by_quarter if len(q) >= min_samples)
     return profile, learned
+
+
+def _busy_factor(
+    days: Iterable[Mapping[int, float]], average: Sequence[float], part: Sequence[int], percentile: float
+) -> float:
+    """How much more than average a part of the day uses, at a percentile of the recorded days."""
+    ratios = []
+    for day in days:
+        seen = [k for k in part if k in day]
+        usual = sum(average[k] for k in seen)
+        if len(seen) >= 0.75 * len(part) and usual > 0:
+            ratios.append(sum(day[k] for k in seen) / usual)
+    if len(ratios) < PART_MIN_DAYS:
+        return 1.0
+    return min(BUSY_MAX, max(BUSY_MIN, percentile_of(ratios, percentile)))
 
 
 def _to_ms(t: Any) -> int | None:

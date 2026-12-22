@@ -139,24 +139,46 @@ def test_no_discharge_quarters():
     assert self_consumption_cost(qs[36:68], battery(5))[1] > 0
 
 
-def test_high_percentile_profile():
+def evenings(*days: list[float]) -> list[dict]:
+    """Recorded house load from 18:00 on for the days before 28 November, latest first."""
+    return [
+        {"t": iso(local_ms(2026, 11, 27 - d, 18, 0) + i * Q), "house_kwh": kwh}
+        for d, loads in enumerate(days)
+        for i, kwh in enumerate(loads)
+    ]
+
+
+def test_percentile_is_of_the_total_not_of_every_quarter():
+    """One heavy quarter an evening, at a different time each day: every evening uses the same."""
     now = local_ms(2026, 11, 28, 12, 0)
-    records = [{"t": iso(local_ms(2026, 11, 28 - d, 18, 0)), "houseKwh": 0.8 if d == 1 else 0.1} for d in range(1, 11)]
-    mean = build_load_profile(records, now=now, tz=TZ)[0][72]
-    p90 = build_load_profile(records, now=now, tz=TZ, percentile=90)[0][72]
-    assert round(mean, 2) == 0.17
-    assert round(p90, 2) == 0.17
-    assert build_load_profile(records, now=now, tz=TZ, percentile=95)[0][72] > 0.4
+    records = evenings(*[[2.0 if i == d * 2 else 0.1 for i in range(24)] for d in range(10)])
+    for percentile in (None, 50, 60, 90):
+        profile, _ = build_load_profile(records, now=now, tz=TZ, percentile=percentile, window_quarters=2)
+        assert abs(sum(profile[72:]) - 4.3) < 0.15, percentile
+
+
+def test_high_percentile_plans_for_a_busy_evening():
+    now = local_ms(2026, 11, 28, 12, 0)
+    records = evenings(*[[0.1 * size] * 24 for size in (0.8, 0.9, 0.9, 1, 1, 1, 1, 1.1, 1.1, 1.2)])
+    totals = {p: sum(build_load_profile(records, now=now, tz=TZ, percentile=p)[0][72:]) for p in (10, 50, 90)}
+    assert round(totals[50], 2) == 2.4
+    assert round(totals[90], 2) == round(2.4 * 1.11, 2)
+    assert totals[10] < 2.4
+
+
+def test_busy_factor_is_capped_and_needs_enough_days():
+    now = local_ms(2026, 11, 28, 12, 0)
+    odd = evenings([1.0] * 24, *[[0.1] * 24] * 5)
+    assert round(build_load_profile(odd, now=now, tz=TZ, percentile=100)[0][72], 3) == 0.375, "1.5 x the average"
+    few = evenings([0.4] * 24, *[[0.1] * 24] * 3)
+    assert round(build_load_profile(few, now=now, tz=TZ, percentile=100)[0][72], 3) == 0.175, "the average"
 
 
 def test_pools_neighbouring_quarters():
     now = local_ms(2026, 11, 28, 12, 0)
-    records = []
-    for d in range(1, 4):
-        for h, m, kwh in ((18, 0, 0.1), (18, 15, 0.6)):
-            records.append({"t": iso(local_ms(2026, 11, 28 - d, h, m)), "houseKwh": kwh})
-    profile, _ = build_load_profile(records, now=now, tz=TZ, percentile=90, window_quarters=1)
-    assert profile[72] > 0.5
+    records = evenings(*[[0.1, 0.6]] * 3)
+    profile, _ = build_load_profile(records, now=now, tz=TZ, window_quarters=1)
+    assert round(profile[72], 2) == 0.35
 
 
 def test_fills_overnight_before_expensive_day():
