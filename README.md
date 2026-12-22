@@ -85,6 +85,7 @@ The efficiencies default to 94% for charging and 95% for discharging. A lower di
 | `switch.<name>_control` | Off (default) is shadow mode. On: the planner writes to the inverter. |
 | `switch.<name>_grid_charging` | Off: no grid charges start, and a running one stops. |
 | `switch.<name>_export_limiting_at_low_prices` | Limit export to 0 W while the export price is at or below the threshold. |
+| `number.<name>_house_load_percentile` | How busy a day to plan for: 50 is a typical one, 60 the default, 100 your busiest recent one. Moving it makes a new plan right away. It is the same setting as in the options. |
 | `sensor.<name>_current_action` | Self-consumption, charge from grid, hold, limited discharge, export solar or sell. The attributes give the reason, the discharge limit, whether export is limited and the battery level. |
 | `sensor.<name>_target_level` | Target of the running or next grid charge, on the reserve-relative scale. |
 | `sensor.<name>_next_charge_window` | Start of the next grid charge. The attributes give its end, target, power and maximum price, and every planned window. |
@@ -94,6 +95,25 @@ The efficiencies default to 94% for charging and 95% for discharging. A lower di
 | `sensor.<name>_total_saved` | Money the battery has saved since you set the battery power sensor (see below). The attributes give the energy delivered, the average price avoided, the average cost of that energy, the cost of what is stored now and the wear cost. |
 | `sensor.<name>_saved_today`, `_saved_this_month`, `_saved_this_year` | The same for the current day, month and year. They start again from 0 at local midnight, on the 1st and on 1 January. |
 | `sensor.<name>_discharge_limit` | The discharge limit for now. |
+
+### Planning for a busy day
+
+The plan expects a normal day from your last 14 days. If you know you will use much more, for example when you have guests, raise the house load percentile the evening before, so the battery can charge more during the cheap night. Set it back afterwards, by hand or with an automation:
+
+```yaml
+alias: Battery - back to a normal day
+triggers:
+  - trigger: time
+    at: "22:00:00"
+actions:
+  - action: number.set_value
+    target:
+      entity_id: number.battery_house_load_percentile
+    data:
+      value: 60
+```
+
+This one resets it every evening at 22:00, so raise it after that time.
 
 ### How savings are counted
 

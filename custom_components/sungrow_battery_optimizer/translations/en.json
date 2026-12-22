@@ -317,6 +317,11 @@
     }
   },
   "entity": {
+    "number": {
+      "load_percentile": {
+        "name": "House load percentile"
+      }
+    },
     "sensor": {
       "current_action": {
         "name": "Current action",

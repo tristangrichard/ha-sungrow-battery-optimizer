@@ -27,7 +27,7 @@ from .const import (
 )
 from .coordinator import PlannerCoordinator
 
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SERVICE_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
 
@@ -119,6 +119,8 @@ def _rename_old_plan_sensors(hass: HomeAssistant, entry: PlannerConfigEntry) -> 
 
 
 async def _async_reload(hass: HomeAssistant, entry: PlannerConfigEntry) -> None:
+    if entry.runtime_data.is_current(entry):
+        return  # the planner made this change itself and already uses it
     await hass.config_entries.async_reload(entry.entry_id)
 
 

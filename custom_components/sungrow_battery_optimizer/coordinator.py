@@ -154,6 +154,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         """Set up from the config entry."""
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=None)
         self.conf: dict[str, Any] = {**DEFAULTS, **entry.data, **entry.options}
+        self._title = entry.title
         self.tz = dt_util.get_default_time_zone()
         self.adapter: Adapter = make_adapter(hass, self.conf)
         self._history_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history")
@@ -181,6 +182,20 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.data = self.snapshot
 
     # ---- settings -------------------------------------------------------------------------
+
+    def is_current(self, entry: ConfigEntry) -> bool:
+        """The planner runs with these settings and this name already."""
+        return self.conf == {**DEFAULTS, **entry.data, **entry.options} and self._title == entry.title
+
+    async def async_set_load_percentile(self, value: float) -> None:
+        """Change the option in place, without a reload, and plan with it."""
+        if value == self.conf[CONF_LOAD_PERCENTILE]:
+            return
+        self.conf[CONF_LOAD_PERCENTILE] = value
+        entry = self.config_entry
+        self.hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_LOAD_PERCENTILE: value})
+        self.async_update_listeners()
+        await self.async_plan("load percentile")
 
     @property
     def settings(self) -> PlannerSettings:

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import CoreState, HomeAssistant, State
+from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, Event, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
@@ -31,6 +32,8 @@ from custom_components.sungrow_battery_optimizer.const import (
 )
 
 NOW = datetime(2026, 12, 10, 1, 0, tzinfo=dt_util.UTC)  # 02:00 in Copenhagen
+
+NUMBER = "number.battery_house_load_percentile"
 
 
 def _prices(start: datetime, fn, hours: int = 24) -> list[dict]:
@@ -84,9 +87,19 @@ OPTIONS = {
 @pytest.fixture
 def calls(hass: HomeAssistant):
     """Record the inverter writes."""
+    numbers: list[SimpleNamespace] = []
+
+    @callback
+    def number_call(event: Event) -> None:
+        # The integration's own slider loads the real number.set_value, so that can't be a mock.
+        data = event.data["service_data"]
+        if (event.data["domain"], event.data["service"]) == ("number", "set_value") and data["entity_id"] != NUMBER:
+            numbers.append(SimpleNamespace(data=data))
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, number_call)
     return {
         "select": async_mock_service(hass, "select", "select_option"),
-        "number": async_mock_service(hass, "number", "set_value"),
+        "number": numbers,
         "on": async_mock_service(hass, "switch", "turn_on"),
         "off": async_mock_service(hass, "switch", "turn_off"),
     }
@@ -492,3 +505,67 @@ async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, afte
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
     assert entry.options["load_percentile"] == after
     assert entry.minor_version == 2
+
+
+async def set_percentile(hass: HomeAssistant, value: float) -> None:
+    await hass.services.async_call("number", "set_value", {"entity_id": NUMBER, "value": value}, blocking=True)
+    await hass.async_block_till_done()
+
+
+async def test_load_percentile_slider_plans_without_a_reload(hass_tz, calls, freezer):
+    hass = hass_tz
+    set_states(hass)
+    entry = await setup(hass)
+    coordinator = entry.runtime_data
+    assert float(hass.states.get(NUMBER).state) == 60
+    before = coordinator.snapshot.plan
+    await set_percentile(hass, 90)
+    assert float(hass.states.get(NUMBER).state) == 90
+    assert entry.options["load_percentile"] == 90, "the options page shows it too"
+    assert entry.runtime_data is coordinator, "no reload"
+    assert coordinator.snapshot.plan is not before, "planned again"
+    assert writes(calls) == []
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(NUMBER).state) == 90, "kept over a restart"
+
+
+async def test_load_percentile_reaches_the_forecast(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    entry = await setup(hass)
+    now = int(dt_util.utcnow().timestamp() * 1000)
+    quarter = 15 * 60 * 1000
+    first = now // quarter * quarter - 10 * 96 * quarter
+    entry.runtime_data.history = [
+        {"t": first + i * quarter, "house_kwh": 0.1 * (1 + i // 96 % 5 / 10)} for i in range(10 * 96)
+    ]
+
+    def planned() -> float:
+        return sum(q.load_kwh for q in entry.runtime_data.snapshot.plan.quarters[1:])
+
+    await set_percentile(hass, 50)
+    typical = planned()
+    await set_percentile(hass, 100)
+    assert planned() > typical * 1.1
+
+
+async def test_options_still_reload_and_reach_the_slider(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    entry = await setup(hass)
+    coordinator = entry.runtime_data
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "load_percentile": 37})
+    await hass.async_block_till_done()
+    assert entry.runtime_data is not coordinator
+    assert float(hass.states.get(NUMBER).state) == 37, "a value the slider can't be set to is kept"
+
+
+async def test_load_percentile_can_be_set_while_switched_off(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    entry = await setup(hass)
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.battery_enabled"}, blocking=True)
+    await set_percentile(hass, 80)
+    assert float(hass.states.get(NUMBER).state) == 80
+    assert entry.options["load_percentile"] == 80
