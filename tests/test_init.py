@@ -342,54 +342,51 @@ async def test_publishes_the_plan_sensors(hass_tz, calls):
     assert {"lines", "past", "log", "controller", "planned_at"} <= set(summary.attributes)
 
 
-async def test_follows_and_updates_existing_helpers(hass_tz, calls):
+async def test_grid_charging_switch_stops_a_running_charge(hass_tz, calls):
     hass = hass_tz
     set_states(hass)
-    hass.states.async_set("input_select.battery_mode", "Manual")
-    hass.states.async_set("input_boolean.battery_grid_charging", "on")
-    datetimes = async_mock_service(hass, "input_datetime", "set_datetime")
-    numbers = async_mock_service(hass, "input_number", "set_value")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Battery",
-        data={},
-        options={
-            **OPTIONS,
-            "next_charge_start_helper": "input_datetime.battery_charge_start",
-            "next_charge_end_helper": "input_datetime.battery_charge_end",
-            "target_level_helper": "input_number.battery_charge_target",
-            "grid_charging_entity": "input_boolean.battery_grid_charging",
-            "control_entity": "input_select.battery_mode",
-            "control_on_option": "Optimizer",
-            "control_off_option": "Manual",
-        },
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
+    entry = await setup(hass)
+    await entry.runtime_data.async_set_control(True)
     await hass.async_block_till_done()
-    assert hass.states.get("switch.battery_control").state == "off"
-    assert datetimes == [], "helpers are left alone in shadow mode"
-
-    hass.states.async_set("input_select.battery_mode", "Optimizer")
-    await hass.async_block_till_done()
-    assert hass.states.get("switch.battery_control").state == "on"
     assert ("select.battery_forced_charge_discharge", "Forced charge") in writes(calls)
     assert hass.states.get("sensor.battery_grid_charge_plan").attributes["controller"] == "optimizer"
-    assert {c.data["entity_id"] for c in datetimes} == {
-        "input_datetime.battery_charge_start",
-        "input_datetime.battery_charge_end",
-    }
-    start = next(c for c in datetimes if c.data["entity_id"].endswith("start")).data["datetime"]
-    assert start.startswith("2026-12-10 02:")
-    assert numbers[0].data == {
-        "entity_id": "input_number.battery_charge_target",
-        "value": entry.runtime_data.charge.target_level,
-    }
-
-    hass.states.async_set("input_boolean.battery_grid_charging", "off")
+    await entry.runtime_data.async_set_grid_charging(False)
     await hass.async_block_till_done()
     assert hass.states.get("switch.battery_grid_charging").state == "off"
     assert ("select.battery_forced_charge_discharge", "Stop (default)") in writes(calls)
+
+
+async def test_upgrade_drops_the_links_to_helpers_and_keeps_control(hass_tz, calls, hass_storage):
+    hass = hass_tz
+    set_states(hass)
+    hass.states.async_set("input_select.battery_mode", "Manual")
+    hass.states.async_set("input_boolean.battery_grid_charging", "off")
+    helpers = {
+        "next_charge_start_helper": "input_datetime.battery_charge_start",
+        "next_charge_end_helper": "input_datetime.battery_charge_end",
+        "target_level_helper": "input_number.battery_charge_target",
+        "grid_charging_entity": "input_boolean.battery_grid_charging",
+        "control_entity": "input_select.battery_mode",
+        "control_on_option": "Optimizer",
+        "control_off_option": "Manual",
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Battery",
+        options={**OPTIONS, **helpers, "load_percentile": 90},
+        version=1,
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    key = f"{DOMAIN}.{entry.entry_id}.state"
+    hass_storage[key] = {"version": 1, "key": key, "data": {"control_enabled": True, "grid_charging_allowed": True}}
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == 3
+    assert not helpers.keys() & entry.options.keys()
+    assert entry.options["load_percentile"] == 90, "only the first upgrade moves the old default"
+    assert hass.states.get("switch.battery_control").state == "on", "as saved, whatever the helpers say"
+    assert hass.states.get("switch.battery_grid_charging").state == "on"
 
 
 def set_power(hass: HomeAssistant, watts: float, level: float, unit: str = "W") -> None:
@@ -558,7 +555,7 @@ async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, afte
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
     assert entry.options["load_percentile"] == after
-    assert entry.minor_version == 2
+    assert entry.minor_version == 3
 
 
 async def set_percentile(hass: HomeAssistant, value: float) -> None:

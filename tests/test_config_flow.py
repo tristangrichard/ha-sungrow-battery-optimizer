@@ -51,12 +51,9 @@ def set_entities(hass: HomeAssistant) -> None:
         "switch.export_power_limit",
         "number.export_power_limit",
         "number.max_discharge",
-        "input_datetime.battery_charge_start",
-        "input_datetime.battery_charge_end",
     ):
         hass.states.async_set(e, "1")
     hass.states.async_set("select.mode", "Auto", {"options": ["Charge", "Auto", "Discharge"]})
-    hass.states.async_set("input_select.battery_mode", "Manual", {"options": ["Manual", "Optimizer"]})
 
 
 async def battery_step(hass: HomeAssistant, adapter: str = "generic"):
@@ -78,19 +75,8 @@ async def test_full_flow_sungrow(hass: HomeAssistant):
     r = await hass.config_entries.flow.async_configure(r["flow_id"], PLANNING)
     assert r["step_id"] == "inverter"
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    assert r["step_id"] == "helpers"
-    r = await hass.config_entries.flow.async_configure(
-        r["flow_id"],
-        {
-            "next_charge_start_helper": "input_datetime.battery_charge_start",
-            "control_entity": "input_select.battery_mode",
-            "control_on_option": "Optimizer",
-            "control_off_option": "Manual",
-        },
-    )
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert r["title"] == "Home battery"
-    assert r["options"]["control_on_option"] == "Optimizer"
     assert r["options"]["max_discharge_entity"] == "number.battery_max_discharge_power"
     assert r["options"]["no_discharge_from"] == "10:00:00"
 
@@ -116,9 +102,6 @@ async def test_generic_select_needs_options(hass: HomeAssistant):
     r = await hass.config_entries.flow.async_configure(
         r["flow_id"], {**inverter, "charge_option": "Charge", "idle_option": "Auto"}
     )
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"control_entity": "input_select.battery_mode"})
-    assert r["errors"] == {"control_on_option": "control_options_needed"}
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -130,7 +113,6 @@ async def test_options_flow_changes_and_clears(hass: HomeAssistant):
     r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], PLANNING)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     entry = r["result"]
     await hass.async_block_till_done()
 
@@ -140,8 +122,6 @@ async def test_options_flow_changes_and_clears(hass: HomeAssistant):
     r = await hass.config_entries.options.async_configure(r["flow_id"], {**BATTERY, "reserve_pct": 15})
     planning = {k: v for k, v in PLANNING.items() if not k.startswith("no_discharge")}
     r = await hass.config_entries.options.async_configure(r["flow_id"], planning)
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {})
-    assert r["step_id"] == "helpers"
     r = await hass.config_entries.options.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["reserve_pct"] == 15
@@ -227,28 +207,6 @@ async def test_rejects_select_options_that_dont_work(hass: HomeAssistant, option
     assert r["errors"] == {"charge_option": error}
 
 
-async def test_rejects_control_options_the_select_doesnt_have(hass: HomeAssistant):
-    r = await battery_step(hass, "sungrow")
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], PLANNING)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    helpers = {
-        "control_entity": "input_select.battery_mode",
-        "control_on_option": "Automatic",
-        "control_off_option": "Manual",
-    }
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], helpers)
-    assert r["errors"] == {"control_on_option": "option_unknown"}
-    r = await hass.config_entries.flow.async_configure(
-        r["flow_id"],
-        {
-            "next_charge_start_helper": "input_datetime.battery_charge_start",
-            "next_charge_end_helper": "input_datetime.battery_charge_start",
-        },
-    )
-    assert r["errors"] == {"next_charge_end_helper": "same_entity"}
-
-
 async def test_sungrow_needs_its_inverter_entities(hass: HomeAssistant):
     r = await battery_step(hass, "sungrow")
     hass.states.async_remove("select.ems_mode")
@@ -316,7 +274,7 @@ async def options_planning(hass: HomeAssistant, entry):
 
 
 async def finish_options(hass: HomeAssistant, r, planning: dict) -> None:
-    for step in (planning, {}, {}):
+    for step in (planning, {}):
         r = await hass.config_entries.options.async_configure(r["flow_id"], step)
     assert r["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()

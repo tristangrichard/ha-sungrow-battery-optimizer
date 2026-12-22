@@ -22,9 +22,6 @@ from .const import (
     CONF_CHARGE_ENTITY,
     CONF_CHARGE_OPTION,
     CONF_CHARGE_POWER_ENTITY,
-    CONF_CONTROL_ENTITY,
-    CONF_CONTROL_OFF_OPTION,
-    CONF_CONTROL_ON_OPTION,
     CONF_DISCHARGE_EFFICIENCY,
     CONF_DISCHARGE_WINDOWS,
     CONF_ENERGY_ENTITY,
@@ -35,10 +32,6 @@ from .const import (
     CONF_EXPORT_NORMAL_W,
     CONF_EXPORT_SWITCH_ENTITY,
     CONF_FALLBACK_LOAD_KW,
-    CONF_GRID_CHARGING_ENTITY,
-    CONF_HELPER_END,
-    CONF_HELPER_START,
-    CONF_HELPER_TARGET,
     CONF_HOUSE_LOAD_ENTITY,
     CONF_IDLE_OPTION,
     CONF_LEVEL_ENTITY,
@@ -206,21 +199,6 @@ def inverter_schema(cur: Mapping[str, Any]) -> vol.Schema:
     )
 
 
-def helpers_schema(cur: Mapping[str, Any]) -> vol.Schema:
-    """Existing helpers to keep in step or follow."""
-    return vol.Schema(
-        {
-            _opt(CONF_HELPER_START, cur): _entity("input_datetime"),
-            _opt(CONF_HELPER_END, cur): _entity("input_datetime"),
-            _opt(CONF_HELPER_TARGET, cur): _entity("input_number"),
-            _opt(CONF_GRID_CHARGING_ENTITY, cur): _entity("input_boolean"),
-            _opt(CONF_CONTROL_ENTITY, cur): _entity("input_select"),
-            _opt(CONF_CONTROL_ON_OPTION, cur): sel.TextSelector(),
-            _opt(CONF_CONTROL_OFF_OPTION, cur): sel.TextSelector(),
-        }
-    )
-
-
 def _found_windows(hass: HomeAssistant, cur: Mapping[str, Any]) -> dict[str, Any]:
     """The Sungrow Modbus integration's discharge schedule, to fill in the form.
 
@@ -290,23 +268,6 @@ def _check_option_pair(
     if (offered := _options_of(hass, entity_id)) is not None and (on not in offered or off not in offered):
         return {on_key: "option_unknown"}
     return {}
-
-
-def _check_helpers(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
-    keys = (CONF_HELPER_START, CONF_HELPER_END, CONF_HELPER_TARGET, CONF_GRID_CHARGING_ENTITY, CONF_CONTROL_ENTITY)
-    for key in keys:
-        if data.get(key) and hass.states.get(data[key]) is None:
-            return {key: "entity_not_found"}
-    if data.get(CONF_HELPER_START) and data.get(CONF_HELPER_START) == data.get(CONF_HELPER_END):
-        return {CONF_HELPER_END: "same_entity"}
-    return _check_option_pair(
-        hass,
-        data.get(CONF_CONTROL_ENTITY),
-        data.get(CONF_CONTROL_ON_OPTION),
-        data.get(CONF_CONTROL_OFF_OPTION),
-        CONF_CONTROL_ON_OPTION,
-        "control_options_needed",
-    )
 
 
 def _domain_of(entity_id: str) -> str:
@@ -407,7 +368,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a planner."""
 
     VERSION = 1
-    MINOR_VERSION = 2
+    MINOR_VERSION = 3
 
     def __init__(self) -> None:
         """Start empty."""
@@ -479,21 +440,11 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
             errors = _check_inverter(self.hass, user_input)
             if not errors:
                 self.data.update(_clean(user_input))
-                return await self.async_step_helpers()
+                name = self.data.pop(CONF_NAME)
+                return self.async_create_entry(title=name, data={}, options=self.data)
         return self.async_show_form(
             step_id="inverter", data_schema=inverter_schema({**self.data, **(user_input or {})}), errors=errors
         )
-
-    async def async_step_helpers(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Existing helpers to keep in step (optional)."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            errors = _check_helpers(self.hass, user_input)
-            if not errors:
-                self.data.update(_clean(user_input))
-                name = self.data.pop(CONF_NAME)
-                return self.async_create_entry(title=name, data={}, options=self.data)
-        return self.async_show_form(step_id="helpers", data_schema=helpers_schema(user_input or {}), errors=errors)
 
     @staticmethod
     @callback
@@ -569,18 +520,7 @@ class PlannerOptionsFlow(OptionsFlow):
             errors = _check_inverter(self.hass, user_input)
             if not errors:
                 self._merge(user_input, inverter_schema(cur))
-                return await self.async_step_helpers()
+                return self.async_create_entry(data=self.data)
         return self.async_show_form(
             step_id="inverter", data_schema=inverter_schema({**cur, **(user_input or {})}), errors=errors
         )
-
-    async def async_step_helpers(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Existing helpers to keep in step (optional)."""
-        cur = self._current()
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            errors = _check_helpers(self.hass, user_input)
-            if not errors:
-                self._merge(user_input, helpers_schema(cur))
-                return self.async_create_entry(data=self.data)
-        return self.async_show_form(step_id="helpers", data_schema=helpers_schema(user_input or cur), errors=errors)

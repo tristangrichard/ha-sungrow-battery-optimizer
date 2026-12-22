@@ -28,9 +28,6 @@ from .const import (
     CONF_CAPACITY_ENTITY,
     CONF_CAPACITY_KWH,
     CONF_CHARGE_EFFICIENCY,
-    CONF_CONTROL_ENTITY,
-    CONF_CONTROL_OFF_OPTION,
-    CONF_CONTROL_ON_OPTION,
     CONF_DISCHARGE_EFFICIENCY,
     CONF_DISCHARGE_WINDOWS,
     CONF_ENERGY_ENTITY,
@@ -38,10 +35,6 @@ from .const import (
     CONF_EV_THRESHOLD_W,
     CONF_EXPORT_LIMIT_BELOW,
     CONF_FALLBACK_LOAD_KW,
-    CONF_GRID_CHARGING_ENTITY,
-    CONF_HELPER_END,
-    CONF_HELPER_START,
-    CONF_HELPER_TARGET,
     CONF_HOUSE_LOAD_ENTITY,
     CONF_LEVEL_ENTITY,
     CONF_LEVEL_SCALE,
@@ -73,7 +66,7 @@ from .const import (
     POWER_SIGN_CHARGING,
     STORAGE_VERSION,
 )
-from .executor import ChargeState, Decision, decide, export_limited, next_window, plan_is_fresh
+from .executor import ChargeState, Decision, decide, export_limited, plan_is_fresh
 from .optimizer import QUARTER_MS, build_load_profile
 from .planner import DischargeSchedule, Plan, PlannerInputs, PlannerSettings, Window, lookup, make_plan, parse_window
 from .savings import Flow, InverterDraw, SavingsLedger
@@ -83,7 +76,6 @@ from .summary import (
     CONTROLLER_SHADOW,
     Describer,
     grid_charge_plan,
-    helper_values,
     plan_dict,
 )
 
@@ -182,7 +174,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             currency="kr" if currency in ("DKK", "SEK", "NOK") else currency,
             blocked_by="iSolarCloud" if self.conf.get("adapter", "sungrow") == "sungrow" else "the inverter",
         )
-        self._helpers_sent: dict[str, Any] = {}
         self.data = self.snapshot
 
     # ---- settings -------------------------------------------------------------------------
@@ -372,10 +363,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 None if weekend is None else tuple((a, b) for a, b in weekend),
             )
         self.update_schedule()
-        if (followed := self._followed_control()) is not None:
-            self.snapshot.control_enabled = followed
-        if (allowed := self._followed_grid_charging()) is not None:
-            self.snapshot.grid_charging_allowed = allowed
         if not self.history:
             await self._async_bootstrap_history()
 
@@ -387,8 +374,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             for e in (
                 self.conf.get(CONF_LEVEL_ENTITY),
                 self.conf.get(CONF_EV_POWER_ENTITY),
-                self.conf.get(CONF_CONTROL_ENTITY),
-                self.conf.get(CONF_GRID_CHARGING_ENTITY),
                 *self.window_entities,
             )
             if e
@@ -696,7 +681,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.adapter.want(self.adapter.export_writes(limited))
             else:
                 self.adapter.drop([w.entity_id for w in self.adapter.export_writes(False)])
-            await self._async_mirror_helpers(now_ms)
             self.snapshot.warnings = await self.adapter.async_apply(now_ms)
         if changed:
             await self._async_save_state()
@@ -704,13 +688,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def async_set_control(self, enabled: bool) -> None:
         """Turn inverter control on or off (shadow mode)."""
-        ent = self.conf.get(CONF_CONTROL_ENTITY)
-        if ent and self._followed_control() != enabled:
-            option = self.conf.get(CONF_CONTROL_ON_OPTION) if enabled else self.conf.get(CONF_CONTROL_OFF_OPTION)
-            if option:
-                await self.hass.services.async_call(
-                    ent.split(".", 1)[0], "select_option", {"entity_id": ent, "option": option}, blocking=True
-                )
         if enabled == self.snapshot.control_enabled:
             return
         now_ms = int(dt_util.utcnow().timestamp() * 1000)
@@ -821,13 +798,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def async_set_grid_charging(self, allowed: bool) -> None:
         """Allow or forbid grid charging."""
-        ent = self.conf.get(CONF_GRID_CHARGING_ENTITY)
-        if ent and self._followed_grid_charging() != allowed:
-            # The helper is the source of truth; its state change comes back through _state_changed.
-            domain = ent.split(".", 1)[0]
-            await self.hass.services.async_call(
-                domain, "turn_on" if allowed else "turn_off", {"entity_id": ent}, blocking=True
-            )
         self.snapshot.grid_charging_allowed = allowed
         await self._async_save_state()
         await self.async_execute()
@@ -858,20 +828,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             return
         self._replan_tried = quarter
         await self.async_plan("restart")
-
-    def _followed_control(self) -> bool | None:
-        """Control as the followed helper says (e.g. input_select.battery_mode = Optimizer)."""
-        ent = self.conf.get(CONF_CONTROL_ENTITY)
-        if not ent or (state := self.hass.states.get(ent)) is None or state.state in ("unknown", "unavailable"):
-            return None
-        return state.state == self.conf.get(CONF_CONTROL_ON_OPTION)
-
-    def _followed_grid_charging(self) -> bool | None:
-        """Grid charging as the followed helper says (e.g. input_boolean.battery_grid_charging)."""
-        ent = self.conf.get(CONF_GRID_CHARGING_ENTITY)
-        if not ent or (state := self.hass.states.get(ent)) is None or state.state not in ("on", "off"):
-            return None
-        return state.state == "on"
 
     def restore_summary_log(self, log: Any) -> None:
         """Take back the plan summary's log of today, saved when Home Assistant stopped."""
@@ -912,31 +868,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             plan_dict(s.plan) if s.plan else None, now_ms, controller=controller, kept_log=kept
         )
 
-    async def _async_mirror_helpers(self, now_ms: int) -> None:
-        """Keep the next-charge helpers (input_datetime / input_number) up to date."""
-        values = helper_values(
-            next_window(self.snapshot.plan, now_ms), self.charge, self.tz, level=self.snapshot.level, now=now_ms
-        )
-        if not self.snapshot.grid_charging_allowed and self.charge is None:
-            values = helper_values(None, None, self.tz)
-        for key, conf_key in (("start", CONF_HELPER_START), ("end", CONF_HELPER_END), ("target", CONF_HELPER_TARGET)):
-            ent = self.conf.get(conf_key)
-            if not ent or self._helpers_sent.get(ent) == values[key]:
-                continue
-            self._helpers_sent[ent] = values[key]
-            domain = ent.split(".", 1)[0]
-            try:
-                if domain == "input_datetime":
-                    await self.hass.services.async_call(
-                        domain, "set_datetime", {"entity_id": ent, "datetime": values[key]}, blocking=True
-                    )
-                else:
-                    await self.hass.services.async_call(
-                        domain, "set_value", {"entity_id": ent, "value": values[key]}, blocking=True
-                    )
-            except Exception as err:
-                _LOGGER.warning("Updating %s failed: %s", ent, err)
-
     async def _async_new_schedule(self) -> None:
         """The inverter's discharge schedule changed: keep it, and plan with it."""
         await self._async_save_state()
@@ -945,16 +876,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
     @callback
     def _state_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
-        if entity_id == self.conf.get(CONF_CONTROL_ENTITY):
-            if (followed := self._followed_control()) is not None and followed != self.snapshot.control_enabled:
-                self.hass.async_create_task(self.async_set_control(followed))
-            return
-        if entity_id == self.conf.get(CONF_GRID_CHARGING_ENTITY):
-            if (
-                allowed := self._followed_grid_charging()
-            ) is not None and allowed != self.snapshot.grid_charging_allowed:
-                self.hass.async_create_task(self.async_set_grid_charging(allowed))
-            return
         if entity_id in self.window_entities:
             if self.update_schedule():
                 self.hass.async_create_task(self._async_new_schedule())

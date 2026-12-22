@@ -44,15 +44,6 @@ CONF_FALLBACK_LOAD_KW = "fallback_load_kw"
 CONF_EV_THRESHOLD_W = "ev_threshold_w"
 CONF_EXPORT_LIMIT_BELOW = "export_limit_below_price"
 
-# Existing helpers to keep in step (all optional)
-CONF_HELPER_START = "next_charge_start_helper"
-CONF_HELPER_END = "next_charge_end_helper"
-CONF_HELPER_TARGET = "target_level_helper"
-CONF_GRID_CHARGING_ENTITY = "grid_charging_entity"
-CONF_CONTROL_ENTITY = "control_entity"
-CONF_CONTROL_ON_OPTION = "control_on_option"
-CONF_CONTROL_OFF_OPTION = "control_off_option"
-
 # Inverter
 CONF_ADAPTER = "adapter"
 ADAPTER_SUNGROW = "sungrow"
@@ -119,6 +110,16 @@ DEFAULTS = {
 
 STORAGE_VERSION = 1
 OLD_LOAD_PERCENTILE = 90  # the default before config entry version 1.2
+# Links to the user's own helpers, dropped in config entry version 1.3.
+OLD_HELPER_OPTIONS = (
+    "next_charge_start_helper",
+    "next_charge_end_helper",
+    "target_level_helper",
+    "grid_charging_entity",
+    "control_entity",
+    "control_on_option",
+    "control_off_option",
+)
 HISTORY_DAYS = 14
 LOAD_WINDOW_QUARTERS = 2
 

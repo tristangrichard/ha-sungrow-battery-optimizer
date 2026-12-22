@@ -56,7 +56,7 @@ Home Assistant 2026.2 or later is required.
 
 ## Setup
 
-The setup flow has six steps. Everything can be changed later under **Configure**.
+The setup flow has five steps. Everything can be changed later under **Configure**.
 
 | Step | Settings |
 | --- | --- |
@@ -65,7 +65,6 @@ The setup flow has six steps. Everything can be changed later under **Configure*
 | Battery | Level sensor and its scale, stored-energy sensor, battery power sensor and its direction, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
 | Planning | Wear cost, no-discharge window, discharge window sensors (see below), main fuse, full-by-morning peak ratio and hour, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
 | Inverter entities | The entities the adapter writes, and the normal export limit |
-| Existing helpers | Optional helpers to keep up to date or follow (see below) |
 
 Each step checks what you enter before moving on, during setup and under **Configure**:
 
@@ -74,7 +73,7 @@ Each step checks what you enter before moving on, during setup and under **Confi
 - The lowest grid charge power can't be above the maximum charge power.
 - A typed no-discharge window needs both a start and an end, and they must differ. The full-by-morning hour is a whole hour.
 - Discharge window sensors must hold a window like `16:00-24:00`.
-- A select's two options (charge and stop, or on and off) must both be given, must differ and must be options the select offers.
+- A select's two options (charge and stop) must both be given, must differ and must be options the select offers.
 
 The efficiencies default to 94% for charging and 95% for discharging. A lower discharge efficiency makes the plan hold the battery back more often.
 
@@ -156,14 +155,6 @@ Two more sensors carry the plan in a shape that is easy to use in dashboard card
 - **The plan in words** from `sensor.<name>_plan_summary`: what the battery does now and next, with what it did earlier today folded away.
 
 The example assumes the integration is named "Battery optimizer". With another name, replace `battery_optimizer_` with your own prefix.
-
-### Existing helpers (optional)
-
-The **Existing helpers** step links the planner to helpers you may already have on a dashboard:
-
-- **Next charge start and end** (`input_datetime`) and **charge target** (`input_number`). While Control is on, they show the running or next grid charge, or `1970-01-01 00:00:00` and 0 when none is planned.
-- **Grid charging follows** an `input_boolean`. The Grid charging switch follows it and sets it.
-- **Control follows** an `input_select`. Control is on while it shows the option you choose (for example `Optimizer`), and the Control switch sets it.
 
 Large attributes (the plan's steps, decisions, windows, lines) are kept out of the recorder.
 

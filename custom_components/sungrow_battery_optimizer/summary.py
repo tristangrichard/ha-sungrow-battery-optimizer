@@ -13,7 +13,6 @@ import math
 import re
 from typing import Any
 
-from .executor import ChargeState
 from .optimizer import QUARTER_MS
 from .planner import Plan
 
@@ -97,30 +96,6 @@ def grid_charge_plan(
                 {"start": iso_utc(w.start), "end": iso_utc(w.end), "target_soc": w.target_level, "power_w": w.power_w}
             )
     return str(len(windows)), {"windows": windows, "controller": controller}
-
-
-def helper_values(
-    next_window: Any, charge: ChargeState | None, tz: tzinfo, *, level: float | None = None, now: int | None = None
-) -> dict[str, Any]:
-    """What goes in the linked start, end and target helpers: the running charge, else the next
-    window, else 1970 and 0. A window that has started with its target already reached counts as
-    nothing planned."""
-
-    def local(ms: int) -> str:
-        return datetime.fromtimestamp(ms / 1000, tz).strftime("%Y-%m-%d %H:%M:%S")
-
-    if charge is not None:
-        return {"start": local(charge.start), "end": local(charge.end), "target": charge.target_level}
-    reached = (
-        next_window is not None
-        and now is not None
-        and next_window.start <= now
-        and level is not None
-        and next_window.target_level <= level
-    )
-    if next_window is not None and not reached:
-        return {"start": local(next_window.start), "end": local(next_window.end), "target": next_window.target_level}
-    return {"start": "1970-01-01 00:00:00", "end": "1970-01-01 00:00:00", "target": 0}
 
 
 class Describer:

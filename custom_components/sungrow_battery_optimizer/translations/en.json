@@ -116,28 +116,6 @@
           "export_normal_w": "What the export limit number goes back to when export isn't limited (8000 W by default).",
           "export_limit_switch_entity": "Optional: turned on while export is limited."
         }
-      },
-      "helpers": {
-        "title": "Existing helpers (optional)",
-        "description": "Keep existing dashboards and helpers working: the planner can keep next-charge helpers up to date and follow your own switches.",
-        "data": {
-          "next_charge_start_helper": "Next charge start helper",
-          "next_charge_end_helper": "Next charge end helper",
-          "target_level_helper": "Charge target helper",
-          "grid_charging_entity": "Grid charging follows",
-          "control_entity": "Control follows",
-          "control_on_option": "Option that means Control on",
-          "control_off_option": "Option that means Control off"
-        },
-        "data_description": {
-          "next_charge_start_helper": "Optional input_datetime set to the running or next grid charge's start (1970-01-01 00:00:00 when there is none). Written only while Control is on.",
-          "next_charge_end_helper": "Optional input_datetime for its end.",
-          "target_level_helper": "Optional input_number for its target level.",
-          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.battery_grid_charging): the Grid charging switch follows it and sets it.",
-          "control_entity": "Optional input_select (e.g. input_select.battery_mode): Control is on while it shows the option below, and the Control switch sets it.",
-          "control_on_option": "For example Optimizer.",
-          "control_off_option": "For example Manual."
-        }
       }
     },
     "error": {
@@ -145,8 +123,6 @@
       "reserve_too_high": "The reserve must be below 100%.",
       "options_needed": "A select needs both the charging option and the stop option.",
       "entity_not_found": "This entity doesn't exist.",
-      "same_entity": "Pick a different entity for the start and the end.",
-      "control_options_needed": "Give both the option for on and the option for off.",
       "options_same": "The two options must be different.",
       "option_unknown": "The select doesn't offer one of these options.",
       "level_not_percent": "The battery level must be a percentage, 0 to 100.",
@@ -269,28 +245,6 @@
           "export_normal_w": "What the export limit number goes back to when export isn't limited (8000 W by default).",
           "export_limit_switch_entity": "Optional: turned on while export is limited."
         }
-      },
-      "helpers": {
-        "title": "Existing helpers (optional)",
-        "description": "Keep existing dashboards and helpers working: the planner can keep next-charge helpers up to date and follow your own switches.",
-        "data": {
-          "next_charge_start_helper": "Next charge start helper",
-          "next_charge_end_helper": "Next charge end helper",
-          "target_level_helper": "Charge target helper",
-          "grid_charging_entity": "Grid charging follows",
-          "control_entity": "Control follows",
-          "control_on_option": "Option that means Control on",
-          "control_off_option": "Option that means Control off"
-        },
-        "data_description": {
-          "next_charge_start_helper": "Optional input_datetime set to the running or next grid charge's start (1970-01-01 00:00:00 when there is none). Written only while Control is on.",
-          "next_charge_end_helper": "Optional input_datetime for its end.",
-          "target_level_helper": "Optional input_number for its target level.",
-          "grid_charging_entity": "Optional input_boolean (e.g. input_boolean.battery_grid_charging): the Grid charging switch follows it and sets it.",
-          "control_entity": "Optional input_select (e.g. input_select.battery_mode): Control is on while it shows the option below, and the Control switch sets it.",
-          "control_on_option": "For example Optimizer.",
-          "control_off_option": "For example Manual."
-        }
       }
     },
     "error": {
@@ -298,8 +252,6 @@
       "reserve_too_high": "The reserve must be below 100%.",
       "options_needed": "A select needs both the charging option and the stop option.",
       "entity_not_found": "This entity doesn't exist.",
-      "same_entity": "Pick a different entity for the start and the end.",
-      "control_options_needed": "Give both the option for on and the option for off.",
       "options_same": "The two options must be different.",
       "option_unknown": "The select doesn't offer one of these options.",
       "level_not_percent": "The battery level must be a percentage, 0 to 100.",
