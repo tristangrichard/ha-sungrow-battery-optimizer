@@ -33,6 +33,7 @@ from .const import (
     SUNGROW_DEFAULTS,
     SUNGROW_EMS_FORCED,
     SUNGROW_EMS_SELF,
+    SUNGROW_OPTION_KEYS,
 )
 from .executor import EnsureWriter
 
@@ -66,6 +67,10 @@ class Adapter:
         self.conf = conf
         self.writer = EnsureWriter()
         self.wanted: list[Write] = []
+
+    def resolve(self, w: Write) -> Write:
+        """The write as the entity takes it (the Sungrow adapter has two sets of options)."""
+        return w
 
     def charge_writes(self, power_w: int) -> list[Write]:
         """Writes that start (or retarget) a forced grid charge."""
@@ -109,7 +114,8 @@ class Adapter:
     async def async_apply(self, now: int) -> list[str]:
         """Send what is wanted and not yet confirmed. Returns warnings."""
         warnings = []
-        for w in list(self.wanted):
+        for wanted in list(self.wanted):
+            w = self.resolve(wanted)
             state = self.hass.states.get(w.entity_id)
             have = state.state if state else None
             send, warning = self.writer.check(w.entity_id, w.value, have, now, _same)
@@ -141,12 +147,34 @@ class Adapter:
 
 
 class SungrowAdapter(Adapter):
-    """Sungrow hybrid inverters through the Sungrow SHx Modbus package.
+    """Sungrow hybrid inverters through the Sungrow Modbus integration or its older YAML package.
 
     Charge: EMS mode "Forced mode", battery command "Forced charge", forced power in W.
     Stop: battery command "Stop (default)", EMS mode "Self-consumption mode (default)",
     forced power 0. Discharge limit: the battery max discharge power number.
+
+    Those are the YAML package's options. The integration has "forced", "charge", "stop" and
+    "self_consumption" instead; ``resolve`` sends whichever the dropdown offers.
     """
+
+    def __init__(self, hass: HomeAssistant, conf: Mapping[str, Any]) -> None:
+        """Set up from the config entry's options."""
+        super().__init__(hass, conf)
+        self._uses_keys: dict[str, bool] = {}
+
+    def resolve(self, w: Write) -> Write:
+        """The write with the option the dropdown offers.
+
+        What it offered last is remembered, so a dropdown that is briefly gone doesn't look
+        like a changed value, which would be sent over a manual change.
+        """
+        key = SUNGROW_OPTION_KEYS.get(w.value) if isinstance(w.value, str) else None
+        if key is None:
+            return w
+        state = self.hass.states.get(w.entity_id)
+        if state and (options := state.attributes.get("options")):
+            self._uses_keys[w.entity_id] = w.value not in options and key in options
+        return Write(w.entity_id, key) if self._uses_keys.get(w.entity_id) else w
 
     def _e(self, key: str) -> str:
         return self.conf.get(key) or SUNGROW_DEFAULTS[key]

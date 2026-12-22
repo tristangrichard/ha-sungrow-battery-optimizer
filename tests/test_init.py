@@ -17,6 +17,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache,
 )
 
+from custom_components.sungrow_battery_optimizer.adapters import SungrowAdapter, Write
 from custom_components.sungrow_battery_optimizer.const import (
     CONF_ADAPTER,
     CONF_BUY_PRICE_ENTITIES,
@@ -162,6 +163,59 @@ async def test_control_starts_charge_and_hands_back(hass_tz, calls):
     assert ("select.battery_forced_charge_discharge", "Stop (default)") in w
     assert ("select.ems_mode", "Self-consumption mode (default)") in w
     assert ("number.battery_max_discharge_power", 4500) in w
+
+
+EMS_KEYS = {"options": ["self_consumption", "forced", "external_ems", "vpp"]}
+CMD_KEYS = {"options": ["stop", "charge", "discharge"]}
+
+
+def set_key_dropdowns(hass: HomeAssistant, ems: str = "self_consumption", cmd: str = "stop") -> None:
+    """The dropdowns as the Sungrow Modbus integration has them."""
+    hass.states.async_set("select.ems_mode", ems, EMS_KEYS)
+    hass.states.async_set("select.battery_forced_charge_discharge", cmd, CMD_KEYS)
+
+
+async def test_control_writes_the_integrations_option_keys(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    set_key_dropdowns(hass)
+    await setup(hass)
+    await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
+    await hass.async_block_till_done()
+    selects = [x for x in writes(calls) if x[0].startswith("select.")]
+    assert ("select.ems_mode", "forced") in selects
+    assert ("select.battery_forced_charge_discharge", "charge") in selects
+    assert {v for _, v in selects} == {"forced", "charge"}
+    set_key_dropdowns(hass, "forced", "charge")
+    for c in calls.values():
+        c.clear()
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.battery_control"}, blocking=True)
+    selects = [x for x in writes(calls) if x[0].startswith("select.")]
+    assert ("select.battery_forced_charge_discharge", "stop") in selects
+    assert ("select.ems_mode", "self_consumption") in selects
+    assert {v for _, v in selects} == {"stop", "self_consumption"}
+
+
+async def test_confirmed_key_is_not_resent_after_the_dropdown_was_gone(hass, calls):
+    adapter = SungrowAdapter(hass, {})
+    adapter.want([Write("select.ems_mode", "Forced mode")])
+    hass.states.async_set("select.ems_mode", "forced", EMS_KEYS)
+    await adapter.async_apply(0)
+    await adapter.async_apply(60_000)
+    assert writes(calls) == [("select.ems_mode", "forced")]
+    hass.states.async_remove("select.ems_mode")
+    await adapter.async_apply(120_000)
+    hass.states.async_set("select.ems_mode", "self_consumption", EMS_KEYS)
+    await adapter.async_apply(180_000)
+    assert writes(calls) == [("select.ems_mode", "forced")], "a manual change stays"
+
+
+async def test_text_dropdown_still_gets_the_text(hass, calls):
+    adapter = SungrowAdapter(hass, {})
+    adapter.want([Write("select.ems_mode", "Forced mode")])
+    hass.states.async_set("select.ems_mode", "x", {"options": ["Self-consumption mode (default)", "Forced mode"]})
+    await adapter.async_apply(0)
+    assert writes(calls) == [("select.ems_mode", "Forced mode")]
 
 
 async def test_charge_stops_when_level_reaches_target(hass_tz, calls):

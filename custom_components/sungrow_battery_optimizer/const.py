@@ -84,6 +84,13 @@ SUNGROW_EMS_FORCED = "Forced mode"
 SUNGROW_EMS_SELF = "Self-consumption mode (default)"
 SUNGROW_CMD_CHARGE = "Forced charge"
 SUNGROW_CMD_STOP = "Stop (default)"
+# The Sungrow Modbus integration's dropdowns hold these where the YAML package's hold the above.
+SUNGROW_OPTION_KEYS = {
+    SUNGROW_EMS_FORCED: "forced",
+    SUNGROW_EMS_SELF: "self_consumption",
+    SUNGROW_CMD_CHARGE: "charge",
+    SUNGROW_CMD_STOP: "stop",
+}
 
 DEFAULTS = {
     CONF_LEVEL_SCALE: LEVEL_SCALE_ABSOLUTE,

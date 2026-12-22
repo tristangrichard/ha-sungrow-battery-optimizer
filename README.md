@@ -25,7 +25,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 
 ## What you need
 
-- **An inverter integration.** For Sungrow hybrid inverters, use [Sungrow SHx Inverter Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant). It provides the EMS mode, forced charge/discharge command, forced power, battery max discharge power and export power limit entities the Sungrow adapter writes. Any other inverter works through the generic adapter if it has a forced-charge switch or select and a max discharge power number.
+- **An inverter integration.** For Sungrow hybrid inverters, use [Sungrow Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant), as the integration or as its older YAML package (`modbus_sungrow.yaml`). It provides the EMS mode, forced charge/discharge command, forced power, battery max discharge power and export power limit entities the Sungrow adapter writes. Any other inverter works through the generic adapter if it has a forced-charge switch or select and a max discharge power number.
 - **A price integration that publishes a price list in its attributes.** For example [Strømligning](https://github.com/MTrab/stromligning) (Denmark: buy prices with tariffs, and sell prices once "Include sale prices for surplus production" is turned on in its options). Nord Pool (`raw_today`/`raw_tomorrow`) and Energi Data Service work too.
 - **A solar forecast integration.** For example [Helios](https://github.com/ReikanYsora/Helios) (its `forecast` attribute with p10), or Solcast, Forecast.Solar or Open-Meteo Solar Forecast. A forecast is optional: without one, the plan assumes no solar.
 - **A house load power sensor.** This is total consumption in W or kW. If it includes the EV charger, also give the charger's power sensor.
@@ -177,12 +177,14 @@ Only let one thing drive the inverter. If your own automations also set the EMS 
 
 ### Sungrow
 
-These are written through the [Sungrow SHx Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant) entities. You can change each entity id during setup.
+These are written through the [Sungrow Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant) entities. The defaults are the YAML package's entity ids, which the integration keeps if you choose "Keep the old IDs". You can change each entity id during setup.
+
+The integration's dropdowns hold short codes where the YAML package's hold text. The adapter sends whichever the dropdown offers, so you can switch between the two without changing anything here.
 
 | Command | Writes |
 | --- | --- |
-| Start or change a grid charge | `select.ems_mode` → `Forced mode`, `select.battery_forced_charge_discharge` → `Forced charge`, `number.battery_forced_charge_discharge_power` → W |
-| Stop | `select.battery_forced_charge_discharge` → `Stop (default)`, `select.ems_mode` → `Self-consumption mode (default)`, forced power → 0 |
+| Start or change a grid charge | `select.ems_mode` → `forced` (`Forced mode`), `select.battery_forced_charge_discharge` → `charge` (`Forced charge`), `number.battery_forced_charge_discharge_power` → W |
+| Stop | `select.battery_forced_charge_discharge` → `stop` (`Stop (default)`), `select.ems_mode` → `self_consumption` (`Self-consumption mode (default)`), forced power → 0 |
 | Discharge limit | `number.battery_max_discharge_power` → W (10 W holds the battery) |
 | Export limit | `number.export_power_limit` → 0 and `switch.export_power_limit` on; lifted by setting the number back to the normal limit (8000 W by default) and turning the switch off |
 
