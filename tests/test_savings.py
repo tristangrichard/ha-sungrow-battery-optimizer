@@ -64,11 +64,19 @@ def test_energy_from_before_is_used_first_and_not_counted():
     assert x.total == pytest.approx(0.81 * 3 - 1.0, abs=0.01)
 
 
-def test_counts_no_more_than_the_house_uses():
+def test_counts_the_inverters_own_draw():
     s = Sim()
     s.run(1, battery_w=-1000, buy=1.0)
     x = s.run(1, battery_w=1000, house_w=800, buy=3.0)
-    assert x.delivered_kwh == pytest.approx(0.8), "the other 100 W feeds the inverter"
+    assert x.delivered_kwh == pytest.approx(0.9), "the grid would have supplied the inverter's 100 W too"
+    assert x.avoided == pytest.approx(0.9 * 3)
+
+
+def test_counts_no_inverter_draw_while_solar_covers_the_house():
+    s = Sim()
+    s.run(1, battery_w=-1000, buy=1.0)
+    x = s.run(1, battery_w=100, house_w=400, solar_w=600, buy=3.0)
+    assert x.avoided == 0
 
 
 def test_sold_energy_counts_at_the_sell_price():

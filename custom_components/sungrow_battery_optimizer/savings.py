@@ -3,8 +3,8 @@
 Pure Python. Charging puts energy and its cost in the account: grid energy at the buy price,
 solar at the export price it would have earned. Discharging takes energy out at its average
 cost, and saves the buy price of what it delivers to the house (the sell price of what is
-exported) less that cost. The house can't receive more than it uses: the battery's power also
-feeds the inverter itself, which saves nothing.
+exported) less that cost. The battery's power also feeds the inverter itself. The grid supplies
+that draw when the battery rests, so covering it saves the buy price too.
 
 The energy in the account is the measured energy above the reserve, so losses inside the
 battery don't leave energy behind that never existed: their cost falls on what is left.
@@ -151,9 +151,12 @@ class SavingsLedger:
         exported_w = 0.0
         if flow.house_w is not None:
             need_w = max(0.0, flow.house_w - flow.solar_w)
-            if delivered_w - need_w > EXPORT_MIN_W:
-                exported_w = delivered_w - need_w
-            delivered_w = min(delivered_w, need_w)
+            extra_w = delivered_w - need_w
+            if extra_w > EXPORT_MIN_W:
+                exported_w = extra_w
+                delivered_w = need_w
+            elif need_w <= 0:
+                delivered_w = 0.0  # solar runs the house and the inverter: no grid power avoided
         hours = step / 3.6e6 * counted / kwh
         avoided = (delivered_w * flow.buy + exported_w * flow.sell) / 1000 * hours
         self.delivered_kwh += (delivered_w + exported_w) / 1000 * hours

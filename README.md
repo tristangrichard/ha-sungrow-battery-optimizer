@@ -100,10 +100,10 @@ The efficiencies default to 94% for charging and 95% for discharging. A lower di
 The savings sensors compare with having no battery, every minute:
 
 - **Charging** adds to the cost of the stored energy: grid power at the buy price, and solar at the export price it would have earned. Charging losses are included.
-- **Discharging** saves the buy price of what the house receives, less the average cost of that energy. It never counts more than the house uses beyond its solar, because some of the battery's power feeds the inverter itself. Exported battery energy counts at the sell price.
+- **Discharging** saves the buy price of what the house receives, less the average cost of that energy. The inverter's own draw counts too while the battery covers it (up to 200 W beyond what the house uses), because the grid supplies it when the battery rests. It doesn't count while solar covers the house. Exported battery energy counts at the sell price.
 - The totals **can fall**, when stored energy is used at a lower price than it cost.
 - **Not counted:** energy already in the battery when counting starts (or that arrived while Home Assistant was off), as its cost isn't known. It is assumed to be used first.
-- **Not deducted:** battery wear, shown as the `wear_cost` attribute, and the inverter's own standby draw.
+- **Not deducted:** battery wear, shown as the `wear_cost` attribute, and the inverter's own draw while the battery rests.
 
 ### Dashboard entities
 
