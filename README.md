@@ -72,7 +72,7 @@ Each step checks what you enter before moving on, during setup and under **Confi
 - Numbers must be in their range (a capacity of 0 or below is refused, for example).
 - Every entity you pick must exist. The battery level must read 0–100 (in %), and the stored-energy and capacity sensors must be in kWh or Wh and not below 0. A sensor that is unavailable at that moment is not checked.
 - The lowest grid charge power can't be above the maximum charge power.
-- The no-discharge window needs both a start and an end, and they must differ. The full-by-morning hour is a whole hour.
+- A typed no-discharge window needs both a start and an end, and they must differ. The full-by-morning hour is a whole hour.
 - Discharge window sensors must hold a window like `16:00-24:00`.
 - A select's two options (charge and stop, or on and off) must both be given, must differ and must be options the select offers.
 
@@ -85,7 +85,7 @@ If your inverter only discharges the battery at certain hours, pick the sensors 
 - **Discharge windows:** sensors with a window each, like `16:00-24:00`. Outside the windows, the plan doesn't count on the battery.
 - **Weekend discharge windows** and **Weekend schedule on:** the same for Saturday and Sunday, used while the weekend schedule is on. Otherwise the weekend follows the windows above.
 
-A changed window gives a new plan right away. While the sensors can't be read, the last known windows count. The typed no-discharge window is only used until the sensors have been read once. A window that starts and ends at the same time is unused, and if all of them are, the battery may discharge at any time. The planner only reads the schedule and never changes it. The `no_discharge_source` attribute of `sensor.<name>_plan` shows which one is in use (`inverter` or `options`).
+A changed window gives a new plan right away. While the sensors can't be read, the last known windows count. With window sensors chosen, the typed no-discharge hours are removed and their fields are hidden. Empty the sensor fields and save, and they come back the next time you open the page. A window that starts and ends at the same time is unused, and if all of them are, the battery may discharge at any time. The planner only reads the schedule and never changes it. The `no_discharge_source` attribute of `sensor.<name>_plan` shows which one is in use (`inverter` or `options`).
 
 ## Entities
 

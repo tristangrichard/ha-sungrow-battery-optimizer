@@ -152,13 +152,19 @@ def battery_schema(cur: Mapping[str, Any]) -> vol.Schema:
     )
 
 
-def planning_schema(cur: Mapping[str, Any]) -> vol.Schema:
+def planning_schema(cur: Mapping[str, Any], *, typed_hours: bool = True) -> vol.Schema:
     """How to plan."""
     return vol.Schema(
         {
             _req(CONF_WEAR_COST, cur): _number(0, 10, 0.01),
-            _opt(CONF_NO_DISCHARGE_FROM, cur): sel.TimeSelector(),
-            _opt(CONF_NO_DISCHARGE_TO, cur): sel.TimeSelector(),
+            **(
+                {
+                    _opt(CONF_NO_DISCHARGE_FROM, cur): sel.TimeSelector(),
+                    _opt(CONF_NO_DISCHARGE_TO, cur): sel.TimeSelector(),
+                }
+                if typed_hours
+                else {}
+            ),
             _opt(CONF_DISCHARGE_WINDOWS, cur): _entity("sensor", multiple=True),
             _opt(CONF_WEEKEND_WINDOWS, cur): _entity("sensor", multiple=True),
             _opt(CONF_WEEKEND_SCHEDULE, cur): _entity(["binary_sensor", "switch", "input_boolean"]),
@@ -241,6 +247,19 @@ def _found_windows(hass: HomeAssistant, cur: Mapping[str, Any]) -> dict[str, Any
             CONF_WEEKEND_SCHEDULE: inverters[0].get("binary_sensor.weekend_discharge"),
         }
     )
+
+
+def _planning_form(hass: HomeAssistant, cur: Mapping[str, Any], user_input: dict[str, Any] | None) -> vol.Schema:
+    """The planning page. The no-discharge hours are only typed in without sensors for the windows."""
+    filled = {**cur, **_found_windows(hass, cur)}
+    return planning_schema(user_input or filled, typed_hours=not filled.get(CONF_DISCHARGE_WINDOWS))
+
+
+def _drop_typed_hours(data: dict[str, Any]) -> None:
+    """The inverter's own windows replace the typed no-discharge hours."""
+    if data.get(CONF_DISCHARGE_WINDOWS):
+        data.pop(CONF_NO_DISCHARGE_FROM, None)
+        data.pop(CONF_NO_DISCHARGE_TO, None)
 
 
 INVERTER_ENTITY_KEYS = (
@@ -445,10 +464,11 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.data.update(_clean(user_input))
                 if found:
                     self.data.setdefault(CONF_DISCHARGE_WINDOWS, [])  # emptied: don't fill it in again
+                _drop_typed_hours(self.data)
                 return await self.async_step_inverter()
         return self.async_show_form(
             step_id="planning",
-            data_schema=planning_schema(user_input or {**self.data, **_found_windows(self.hass, self.data)}),
+            data_schema=_planning_form(self.hass, self.data, user_input),
             errors=errors,
         )
 
@@ -533,10 +553,11 @@ class PlannerOptionsFlow(OptionsFlow):
                 self._merge(user_input, planning_schema(cur))
                 if offered:
                     self.data.setdefault(CONF_DISCHARGE_WINDOWS, [])  # emptied: don't fill it in again
+                _drop_typed_hours(self.data)
                 return await self.async_step_inverter()
         return self.async_show_form(
             step_id="planning",
-            data_schema=planning_schema(user_input or {**cur, **_found_windows(self.hass, cur)}),
+            data_schema=_planning_form(self.hass, cur, user_input),
             errors=errors,
         )
 

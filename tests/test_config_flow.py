@@ -299,6 +299,15 @@ FOUND = {
 }
 
 
+TYPED = {"no_discharge_from", "no_discharge_to"}
+NO_HOURS = {k: v for k, v in PLANNING.items() if k not in TYPED}
+
+
+def fields(result) -> set[str]:
+    """The fields the form shows."""
+    return {str(k) for k in result["data_schema"].schema}
+
+
 async def options_planning(hass: HomeAssistant, entry):
     """The options flow, at the planning step."""
     r = await hass.config_entries.options.async_init(entry.entry_id)
@@ -325,13 +334,44 @@ async def test_fills_in_the_inverters_windows_until_they_are_emptied(hass: HomeA
     add_inverter(hass, "a")
     r = await options_planning(hass, entry)
     assert FOUND.items() <= suggested(r).items()
-    await finish_options(hass, r, {**PLANNING, **FOUND})
+    assert not TYPED & fields(r), "no typed hours next to the inverter's own"
+    await finish_options(hass, r, {**NO_HOURS, **FOUND})
     assert FOUND.items() <= entry.options.items()
+    assert not TYPED & entry.options.keys(), "the hours typed in before are gone"
 
     r = await options_planning(hass, entry)
-    await finish_options(hass, r, PLANNING)
+    assert not TYPED & fields(r)
+    await finish_options(hass, r, NO_HOURS)
     r = await options_planning(hass, entry)
     assert not FOUND.keys() & suggested(r).keys(), "emptied fields stay empty"
+    assert fields(r) >= TYPED, "and the hours can be typed in again"
+    await finish_options(hass, r, PLANNING)
+    assert entry.options["no_discharge_from"] == "10:00:00"
+
+
+async def test_picking_windows_by_hand_drops_the_typed_hours(hass: HomeAssistant):
+    set_entities(hass)
+    hass.states.async_set("sensor.my_window", "16:00-24:00")
+    entry = MockConfigEntry(domain=DOMAIN, title="B", options={"adapter": "sungrow", **SOURCES, **BATTERY, **PLANNING})
+    entry.add_to_hass(hass)
+    r = await options_planning(hass, entry)
+    assert fields(r) >= TYPED
+    await finish_options(hass, r, {**PLANNING, "discharge_window_entities": ["sensor.my_window"]})
+    assert entry.options["discharge_window_entities"] == ["sensor.my_window"]
+    assert not TYPED & entry.options.keys()
+
+
+async def test_an_error_keeps_the_same_fields(hass: HomeAssistant):
+    add_inverter(hass, "a")
+    r = await battery_step(hass, "sungrow")
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
+    before = fields(r)
+    assert not TYPED & before
+    wrong = {**NO_HOURS, "weekend_schedule_entity": "binary_sensor.a_weekend_discharge"}
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], wrong)
+    assert r["errors"] and fields(r) == before
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {**NO_HOURS, **FOUND})
+    assert r["step_id"] == "inverter"
 
 
 async def test_fills_in_nothing_with_two_inverters(hass: HomeAssistant):

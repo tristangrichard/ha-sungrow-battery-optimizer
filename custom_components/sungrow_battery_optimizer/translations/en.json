@@ -79,7 +79,7 @@
         "data_description": {
           "wear_cost_per_kwh": "Cost of each kWh taken out of the battery, so it doesn't cycle for tiny price differences (currency per kWh).",
           "no_discharge_from": "Optional window when the inverter won't discharge the battery (set outside Home Assistant, such as iSolarCloud's discharge schedule). Leave both empty if there is none. Wraps past midnight.",
-          "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change, and they replace the no-discharge window above, which is then only used until they have been read once. The Sungrow Modbus integration's sensors are filled in for you.",
+          "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change. They replace the typed no-discharge hours. The Sungrow Modbus integration's sensors are filled in for you.",
           "weekend_discharge_window_entities": "Optional: the same for Saturday and Sunday. Without them, the weekend follows the windows above.",
           "weekend_schedule_entity": "Optional: on while the inverter uses the weekend windows. Without it, they always count.",
           "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
@@ -233,7 +233,7 @@
         "data_description": {
           "wear_cost_per_kwh": "Cost of each kWh taken out of the battery, so it doesn't cycle for tiny price differences (currency per kWh).",
           "no_discharge_from": "Optional window when the inverter won't discharge the battery (set outside Home Assistant, such as iSolarCloud's discharge schedule). Leave both empty if there is none. Wraps past midnight.",
-          "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change, and they replace the no-discharge window above, which is then only used until they have been read once. The Sungrow Modbus integration's sensors are filled in for you.",
+          "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change. They replace the typed no-discharge hours. The Sungrow Modbus integration's sensors are filled in for you.",
           "weekend_discharge_window_entities": "Optional: the same for Saturday and Sunday. Without them, the weekend follows the windows above.",
           "weekend_schedule_entity": "Optional: on while the inverter uses the weekend windows. Without it, they always count.",
           "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
