@@ -3,6 +3,10 @@ name: Tests
 on:
   push:
   pull_request:
+  schedule:
+    # Weekly, to catch breakage from new Home Assistant versions.
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
 
 jobs:
   lint:
@@ -14,6 +18,7 @@ jobs:
         with:
           args: format --check
 
+  # The oldest supported Home Assistant (see hacs.json).
   pytest:
     runs-on: ubuntu-latest
     steps:
@@ -22,4 +27,22 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements_test.txt
+      - run: pytest -q
+
+  # The newest Home Assistant the test plugin supports.
+  pytest-latest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install pytest-homeassistant-custom-component
+      # pip ignores the versions Home Assistant pins for its own integrations,
+      # and the test plugin does not work with every newer habluetooth.
+      - name: Use the habluetooth version Home Assistant pins
+        run: |
+          constraints=$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__path__[0]) / "package_constraints.txt")')
+          pip install -c "$constraints" habluetooth
+      - run: pip list | grep -i "^homeassistant "
       - run: pytest -q
