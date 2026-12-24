@@ -169,11 +169,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._unsub_started: Callable[[], None] | None = None
         self._restored_log: list | None = None
         currency = hass.config.currency
-        self.describer = Describer(
-            self.tz,
-            currency="kr" if currency in ("DKK", "SEK", "NOK") else currency,
-            blocked_by="iSolarCloud" if self.conf.get("adapter", "sungrow") == "sungrow" else "the inverter",
-        )
+        self.describer = Describer(self.tz, currency="kr" if currency in ("DKK", "SEK", "NOK") else currency)
         self.data = self.snapshot
 
     # ---- settings -------------------------------------------------------------------------

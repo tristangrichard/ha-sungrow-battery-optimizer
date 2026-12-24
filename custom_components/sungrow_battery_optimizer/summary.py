@@ -10,7 +10,6 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 import math
-import re
 from typing import Any
 
 from .optimizer import QUARTER_MS
@@ -22,7 +21,18 @@ CONTROLLER_SHADOW = "shadow"  # Control is off: the plan is only shown.
 
 HOUR_MS = 60 * 60 * 1000
 DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+# What each kind of line starts with in the log of the day. Not shown, but kept across upgrades.
+KEY_CHARGE = "Charge from the grid to"
+KEY_COVER = "Battery covers the house ("
+KEY_EXPORT = "Send solar to the grid at"
+KEY_HOLD = "Hold the battery at"
+KEY_LIMIT = "Let the battery give at most"
+KEY_NORMAL = "Normal self-consumption, battery at"
+KEY_PAUSED = "Battery paused"
+KEY_SELL = "Sell from the battery ("
+KEY_SOLAR = "Solar charges the battery to"
 PAST = [
+    ("Battery paused", "Battery paused by the inverter's schedule"),
     ("Battery covers the house", "Battery covered the house"),
     ("Charge from the grid", "Charged from the grid"),
     ("Hold the battery", "Held the battery"),
@@ -101,11 +111,10 @@ def grid_charge_plan(
 class Describer:
     """Describes the plan in plain English; keeps today's decision log between calls."""
 
-    def __init__(self, tz: tzinfo, *, currency: str = "kr", blocked_by: str = "iSolarCloud") -> None:
+    def __init__(self, tz: tzinfo, *, currency: str = "kr") -> None:
         """Set up."""
         self.tz = tz
         self.currency = currency
-        self.blocked_by = blocked_by
         self.log: list[dict[str, Any]] | None = None
 
     # -- formatting ------------------------------------------------------------------------
@@ -127,7 +136,23 @@ class Describer:
         return self._when(a, now) + "–" + (self._hhmm(b) if self._day(a) == self._day(b - 1) else self._when(b, now))
 
     def _kr(self, x: float) -> str:
-        return to_fixed(x, 2) + " " + self.currency
+        """An average price."""
+        return f"~{to_fixed(x, 2)} {self.currency}"
+
+    def _part(self, t: int, now: int) -> str:
+        """The part of the day in words: "this evening", "Fri morning"."""
+        d = self._d(t)
+        part = ("night", "morning", "afternoon", "evening")[(d.hour >= 6) + (d.hour >= 12) + (d.hour >= 16)]
+        if d.date() != self._day(now):
+            return f"{DAYS[(d.weekday() + 1) % 7]} {part}"
+        return "tonight" if part == "night" else f"this {part}"
+
+    @staticmethod
+    def _much(low: float, high: float) -> str:
+        """How far apart two prices are, to put before "lower" or "more"."""
+        if low <= 0 or high >= 1.5 * low:
+            return "much "
+        return "" if high >= 1.1 * low else "a bit "
 
     @staticmethod
     def _kwh(x: float) -> str:
@@ -156,12 +181,14 @@ class Describer:
         """State and attributes of the plan summary sensor."""
         headline: str | None = None
         now_text: str | None = None
+        now_key: str | None = None
         now_pct: int | None = None
         lines: list[str] = []
         if not plan or now - plan["t"] > 30 * 60 * 1000:
             headline = "No current plan"
         else:
-            headline, now_text, now_pct, lines = self._describe_plan(plan, now)
+            now_key, now_text, now_pct, lines = self._describe_plan(plan, now)
+            headline = now_text
             if controller != CONTROLLER_OPTIMIZER:
                 headline += " (plan only: Control is off)"
 
@@ -194,7 +221,6 @@ class Describer:
             else:
                 joined.append(e)
         log = joined
-        now_key = re.split(r"\d", now_text)[0].strip() if now_text else None
         at = now // QUARTER_MS * QUARTER_MS
         if now_key:
             open_ = log[-1] if log and log[-1].get("end") is None else None
@@ -241,10 +267,12 @@ class Describer:
         steps = [s for s in plan["steps"] if s["start"] + QUARTER_MS > now]
         segs: list[dict] = []
         for s in steps:
-            if segs and segs[-1]["action"] == s["action"]:
+            # While the inverter won't discharge, it makes no difference what the plan asks for.
+            a = "paused" if s.get("noDischarge") and s["action"] in ("hold", "limit", "self") else s["action"]
+            if segs and segs[-1]["action"] == a:
                 segs[-1]["steps"].append(s)
             else:
-                segs.append({"action": s["action"], "steps": [s]})
+                segs.append({"action": a, "steps": [s]})
         merged = []
         i = 0
         while i < len(segs):
@@ -292,21 +320,36 @@ class Describer:
             used = [s for r in big for s in r["steps"]]
             shown = sorted(big, key=lambda r: -self._sum(r["steps"], "dischargeKwh"))[:2]
             shown.sort(key=lambda r: r["start"])
+            parts: list[str] = []
+            for r in shown:
+                middle = self._avg(r["steps"], "start", "dischargeKwh")
+                if (part := self._part(int(middle), now)) not in parts:
+                    parts.append(part)
             return {
-                "text": " and ".join(self._span(r["start"], r["end"], now) for r in shown)
-                + (" and later" if len(big) > 2 else ""),
+                "text": " and ".join(parts),
                 "kwh": self._sum(used, "dischargeKwh"),
                 "price": self._avg(used, "buy", "dischargeKwh"),
             }
 
-        def use_text(u: dict) -> str:
-            return f"{u['text']} ({self._kwh(u['kwh'])} at {self._kr(u['price'])})"
+        def next_charge(g: dict) -> dict | None:
+            """The next charge after this, with its price."""
+            nxt = next((x for x in segs if x["action"] == "charge" and x["start"] >= g["end"]), None)
+            return nxt and {
+                "price": self._avg(nxt["steps"], "buy", "gridChargeKwh"),
+                "when": self._when(nxt["start"], now),
+                "left": nxt["steps"][0]["socStartKwh"] - reserve,
+            }
 
-        def describe(g: dict) -> str | None:
+        def refill_costs(nxt: dict) -> float:
+            """What a kWh from the battery costs to put back, about."""
+            return nxt["price"] / 0.9 + 0.1
+
+        def describe(g: dict) -> tuple[str, str] | None:
+            """The log key and the text: what happens, and why."""
             first = g["steps"][0]
             last = g["steps"][-1]
-            blocked = all(s.get("noDischarge") for s in g["steps"])
             a = g["action"]
+            solar_in = max(0, last["socEndKwh"] - first["socStartKwh"])
             if a == "charge":
                 grid = self._sum(g["steps"], "gridChargeKwh")
                 price = self._avg(g["steps"], "buy", "gridChargeKwh")
@@ -315,101 +358,113 @@ class Describer:
                 guard = next(
                     (x for x in plan.get("guardrails") or [] if g["start"] <= x["time"] <= g["end"] + 8 * HOUR_MS), None
                 )
+                via = self._avg(u["via"]["steps"], "buy", "gridChargeKwh") if u and u.get("via") else None
                 if guard and (not u or u["kwh"] < grid / 2):
                     why = f", to be full by {self._hhmm(guard['time'])} before an expensive day"
-                elif (
-                    u
-                    and u.get("via")
-                    and u["price"] > price
-                    and self._avg(u["via"]["steps"], "buy", "gridChargeKwh") > price
-                ):
-                    via = u["via"]
+                elif u and via is not None and u["price"] > price and via > price:
                     why = (
-                        f": cheaper than the {self._span(via['start'], via['end'], now)} charge at "
-                        f"{self._kr(self._avg(via['steps'], 'buy', 'gridChargeKwh'))}, and kept to cover {use_text(u)}"
+                        f", {self._much(price, via)}cheaper than the next charge"
+                        f" {self._when(u['via']['start'], now)} ({self._kr(via)})"
                     )
                 elif u and u["price"] > price:
-                    why = f", to cover {use_text(u)}"
+                    why = f", {self._much(price, u['price'])}cheaper than {u['text']} ({self._kr(u['price'])})"
                 elif u:
-                    why = f", used {use_text(u)}"
+                    why = f", for {u['text']}"
                 else:
                     why = ""
                 bursts = (
-                    f", in the {sum(1 for s in g['steps'] if s['action'] == 'charge')} cheapest quarters"
+                    f" in the {sum(1 for s in g['steps'] if s['action'] == 'charge')} cheapest quarters"
                     if g.get("bursts")
                     else ""
                 )
-                return (
-                    f"Charge from the grid to {pct(last['socEndKwh'])} at {self._kr(price)}"
-                    f" ({self._kwh(grid)}, {to_fixed(kw, 1)} kW{bursts}){why}"
+                return KEY_CHARGE, (
+                    f"Charging to {pct(last['socEndKwh'])}{bursts} ({self._kwh(grid)}, {to_fixed(kw, 1)} kW):"
+                    f" the grid price is {self._kr(price)}{why}"
+                )
+            if a == "paused":
+                if solar_in >= 0.3:
+                    return KEY_SOLAR, f"Solar charges the battery to {pct(last['socEndKwh'])}"
+                return KEY_PAUSED, (
+                    f"Battery paused at {pct(first['socStartKwh'])}: the inverter doesn't discharge at these hours"
+                    f" (grid price {self._kr(self._avg(g['steps'], 'buy'))})"
                 )
             if a == "hold":
                 u = uses_after(g["end"])
+                nxt = next_charge(g)
                 price = self._avg(g["steps"], "buy")
-                nxt = next((x for x in segs if x["action"] == "charge" and x["start"] >= g["end"]), None)
-                refill = self._avg(nxt["steps"], "buy", "gridChargeKwh") if nxt else None
-                if blocked:
-                    why = f" ({self.blocked_by} blocks discharge now anyway)"
-                elif first["socStartKwh"] <= reserve + 0.3:
-                    why = " (the battery is at its reserve)"
-                elif u:
-                    why = f", saving it for {use_text(u)}"
-                elif nxt and refill / 0.9 + 0.1 >= price:
+                level_now = pct(first["socStartKwh"])
+                if first["socStartKwh"] <= reserve + 0.3:
+                    return KEY_HOLD, f"Battery is empty ({level_now}): the house uses the grid at {self._kr(price)}"
+                why = f"the grid price is {self._kr(price)}"
+                # With energy to spare until the next charge, what counts is the price of putting it back.
+                spare = nxt is not None and nxt["left"] > 0.1 * (cap - reserve)
+                if nxt and refill_costs(nxt) >= price and (spare or not u):
                     why = (
-                        f"; using it now and refilling at {self._kr(refill)} {self._span(nxt['start'], nxt['end'], now)}"
-                        " would cost more with the losses"
+                        f"the grid at {self._kr(price)} is cheaper than refilling the battery from"
+                        f" {nxt['when']} ({self._kr(nxt['price'])} plus losses)"
                     )
-                else:
-                    why = ""
-                return f"Hold the battery at {pct(first['socStartKwh'])}: the house runs on the grid at {self._kr(price)}{why}"
+                elif u and u["price"] > price:
+                    why += f", {self._much(price, u['price'])}lower than {u['text']} ({self._kr(u['price'])})"
+                elif u:
+                    why += f", and the battery is saved for {u['text']}"
+                return KEY_HOLD, f"Holding the battery at {level_now}: {why}"
             if a == "limit":
                 u = uses_after(g["end"])
                 kw = max((s.get("powerKw") or 0) for s in g["steps"])
-                return (
-                    f"Let the battery give at most {to_fixed(kw, 1)} kW at {self._kr(self._avg(g['steps'], 'buy'))}"
-                    + (f", saving the rest for {use_text(u)}" if u else "")
+                return KEY_LIMIT, (
+                    f"Battery gives at most {to_fixed(kw, 1)} kW: the grid price is"
+                    f" {self._kr(self._avg(g['steps'], 'buy'))}"
+                    + (f", and the rest is saved for {u['text']} ({self._kr(u['price'])})" if u else "")
                 )
             if a == "sell":
-                return (
-                    f"Sell from the battery ({self._kwh(self._sum(g['steps'], 'dischargeKwh'))}) at "
-                    f"{self._kr(self._avg(g['steps'], 'sell'))}, down to {pct(last['socEndKwh'])}"
+                return KEY_SELL, (
+                    f"Selling from the battery ({self._kwh(self._sum(g['steps'], 'dischargeKwh'))}), down to"
+                    f" {pct(last['socEndKwh'])}: the sell price is {self._kr(self._avg(g['steps'], 'sell'))}"
                 )
             if a == "export":
-                nxt = next((x for x in segs if x["action"] == "charge" and x["start"] >= g["end"]), None)
+                nxt = next_charge(g)
                 if last["socEndKwh"] >= cap * 0.98:
-                    why = ", the battery is full"
+                    why = ", and the battery is full"
                 elif nxt:
-                    why = f"; refilling from the grid {self._span(nxt['start'], nxt['end'], now)} is cheaper"
+                    why = f", and refilling from the grid {nxt['when']} is cheaper ({self._kr(nxt['price'])})"
                 else:
                     why = ""
-                return f"Send solar to the grid at {self._kr(self._avg(g['steps'], 'sell'))} instead of storing it{why}"
+                return KEY_EXPORT, (
+                    f"Sending solar to the grid: the sell price is {self._kr(self._avg(g['steps'], 'sell'))}{why}"
+                )
             out = self._sum(g["steps"], "dischargeKwh")
-            solar_in = max(0, last["socEndKwh"] - first["socStartKwh"])
             if out >= 0.3:
-                return (
-                    f"Battery covers the house ({self._kwh(out)} at {self._kr(self._avg(g['steps'], 'buy', 'dischargeKwh'))}),"
-                    f" down to {pct(last['socEndKwh'])}"
+                nxt = next_charge(g)
+                price = self._avg(g["steps"], "buy", "dischargeKwh")
+                why = f"the grid price is {self._kr(price)}"
+                if nxt and price > refill_costs(nxt):
+                    why += f", {self._much(nxt['price'], price)}more than refilling from {nxt['when']} ({self._kr(nxt['price'])})"
+                return KEY_COVER, (
+                    f"Battery covers the house ({self._kwh(out)}), down to {pct(last['socEndKwh'])}: {why}"
                 )
             if solar_in >= 0.3:
-                return f"Solar charges the battery to {pct(last['socEndKwh'])}"
+                return KEY_SOLAR, f"Solar charges the battery to {pct(last['socEndKwh'])}"
             return None
 
+        now_key: str | None = None
         headline: str | None = None
         lines: list[str] = []
         for g in [x for x in segs if x["start"] < now + 24 * HOUR_MS]:
-            text = describe(g)
+            described = describe(g)
             is_now = g["start"] <= now
             if is_now:
-                headline = text or f"Normal self-consumption, battery at {pct(g['steps'][0]['socStartKwh'])}"
-            if not text and not is_now:
+                now_key, headline = described or (
+                    KEY_NORMAL,
+                    f"Normal self-consumption, battery at {pct(g['steps'][0]['socStartKwh'])}",
+                )
+            if not described and not is_now:
                 continue
+            text = described[1] if described else headline
             lines.append(
-                ("Now–" + self._hhmm(g["end"]) if is_now else self._span(g["start"], g["end"], now))
-                + ": "
-                + (text or headline)
+                ("Now–" + self._hhmm(g["end"]) if is_now else self._span(g["start"], g["end"], now)) + ": " + text
             )
-        lines = lines[:8]
+        lines = lines[:10]
         if not headline:
-            headline = lines[0] if lines else "Normal self-consumption"
+            now_key, headline = KEY_NORMAL, lines[0] if lines else "Normal self-consumption"
         now_pct = level(steps[0]["socStartKwh"]) if steps else None
-        return headline, headline, now_pct, lines
+        return now_key, headline, now_pct, lines

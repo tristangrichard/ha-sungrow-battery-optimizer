@@ -336,7 +336,7 @@ async def test_publishes_the_plan_sensors(hass_tz, calls):
     assert w["start"].endswith("Z")
     assert plan.attributes["controller"] == "shadow"
     summary = hass.states.get("sensor.battery_plan_summary")
-    assert summary.state.startswith("Charge from the grid")
+    assert summary.state.startswith("Charging to ")
     assert summary.state.endswith("(plan only: Control is off)")
     assert summary.attributes["lines"][0].startswith("Now–")
     assert {"lines", "past", "log", "controller", "planned_at"} <= set(summary.attributes)
