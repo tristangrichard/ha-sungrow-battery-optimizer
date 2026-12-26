@@ -34,7 +34,6 @@ def control(t=None, charges=None, discharge=None):
         result=Result(True, [], 0, 0, 0),
         quarters=[],
         battery=None,
-        guardrails=[],
         charges=charges,
         discharge=discharge,
         max_discharge_w=10,

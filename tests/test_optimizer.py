@@ -5,11 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from custom_components.sungrow_battery_optimizer.optimizer import (
-    MinSoc,
     Options,
     build_load_profile,
     estimate_terminal_value,
-    full_charge_constraints,
     optimise_battery,
     self_consumption_cost,
     summarise_steps,
@@ -77,24 +75,10 @@ def test_can_sell_when_allowed():
     assert at(result.steps, 1).action == "sell"
 
 
-def test_keeps_required_level_from_a_time():
-    qs = day(buy=lambda h: 3)
-    result = optimise_battery(
-        qs, battery(2), Options(min_soc_at=[MinSoc(time=START + 17 * 4 * Q, soc_kwh=9.6)], terminal_value_per_kwh=0)
-    )
-    assert at(result.steps, 17).soc_start_kwh == 9.6
-
-
 def test_wear_cost_stops_cycling_for_tiny_spread():
     qs = day(hours=4, buy=lambda h: 3.0 if h < 2 else 3.1)
     result = optimise_battery(qs, battery(1), Options(wear_cost_per_kwh=0.3, terminal_value_per_kwh=0))
     assert segments(result) == ["self"]
-
-
-def test_reports_infeasible():
-    qs = day(hours=1, buy=lambda h: 3)
-    result = optimise_battery(qs, battery(1), Options(min_soc_at=[MinSoc(time=START, soc_kwh=9.6)]))
-    assert result.feasible is False
 
 
 def test_terminal_value():
@@ -181,35 +165,21 @@ def test_pools_neighbouring_quarters():
     assert round(profile[72], 2) == 0.35
 
 
-def test_fills_overnight_before_expensive_day():
-    qs = day(hours=24, buy=lambda h: 2.4 if h < 6 else 10 if 17 <= h < 21 else 6, load=lambda h: 0.1)
-    b = battery(4)
-    constraints = full_charge_constraints(qs, b, TZ)
-    assert len(constraints) == 1
-    assert constraints[0].time == START + 6 * 4 * Q
-    assert constraints[0].soc_kwh == 9.6
-    result = optimise_battery(qs, b, Options(min_soc_at=constraints, terminal_value_per_kwh=2.4 / 0.94))
-    assert at(result.steps, 6).soc_start_kwh == 9.6
-    assert any(s.start > START + 6 * 4 * Q and s.discharge_kwh > 0 for s in result.steps)
-    unguarded = optimise_battery(qs, b, Options(terminal_value_per_kwh=2.2 / 0.94))
-    assert at(unguarded.steps, 6).soc_start_kwh < 9.6
+def test_fills_overnight_before_a_long_expensive_day():
+    qs = day(hours=24, buy=lambda h: 2.4 if h < 6 else 10 if 17 <= h < 21 else 6, load=lambda h: 0.2)
+    result = optimise_battery(qs, battery(4))
+    assert at(result.steps, 6).soc_start_kwh > 9.4
 
 
-def test_leaves_ordinary_days_alone():
-    qs = day(hours=24, buy=lambda h: 2.4 if h < 6 else 3.5)
-    assert full_charge_constraints(qs, battery(4), TZ) == []
-
-
-def test_asks_only_for_what_can_still_be_charged():
-    qs = day(start_hour=5, hours=12, buy=lambda h: 2 if h < 6 else 9)
-    [c] = full_charge_constraints(qs, battery(2), TZ)
-    assert c.soc_kwh == 6
-    assert optimise_battery(qs, battery(2), Options(min_soc_at=[c])).feasible
-
-
-def test_skips_passed_morning():
-    qs = day(start_hour=7, hours=10, buy=lambda h: 9)
-    assert full_charge_constraints(qs, battery(4), TZ) == []
+def test_a_short_expensive_evening_after_a_cheap_afternoon_needs_no_night_charge():
+    """The peak is over twice the night price, but the afternoon is cheaper and only four hours are expensive."""
+    qs = day(hours=24, buy=lambda h: 1.0 if h < 10 else 0.78 if h < 16 else 1.6 if h < 20 else 0.7, load=lambda h: 0.2)
+    result = optimise_battery(qs, battery(2.5))
+    charged = {s.start for s in result.steps if s.grid_charge_kwh > 0}
+    assert charged and all(START + 10 * 4 * Q <= t < START + 16 * 4 * Q for t in charged)
+    full = at(result.steps, 16).soc_start_kwh
+    assert 4 < full < 5, "what the evening uses, not a full battery"
+    assert all(s.import_kwh < 0.02 for s in result.steps if START + 16 * 4 * Q <= s.start < START + 20 * 4 * Q)
 
 
 def test_holds_between_charge_bursts():

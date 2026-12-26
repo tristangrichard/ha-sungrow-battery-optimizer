@@ -36,8 +36,6 @@ CONF_DISCHARGE_WINDOWS = "discharge_window_entities"
 CONF_WEEKEND_WINDOWS = "weekend_discharge_window_entities"
 CONF_WEEKEND_SCHEDULE = "weekend_schedule_entity"
 CONF_MAIN_FUSE_KW = "main_fuse_kw"
-CONF_PEAK_RATIO = "full_charge_peak_ratio"
-CONF_NIGHT_END_HOUR = "night_end_hour"
 CONF_SOLAR_SAFETY_FACTOR = "solar_safety_factor"
 CONF_LOAD_PERCENTILE = "load_percentile"
 CONF_FALLBACK_LOAD_KW = "fallback_load_kw"
@@ -97,8 +95,6 @@ DEFAULTS = {
     CONF_CHARGE_EFFICIENCY: 0.94,
     CONF_DISCHARGE_EFFICIENCY: 0.95,
     CONF_WEAR_COST: 0.1,
-    CONF_PEAK_RATIO: 2.0,
-    CONF_NIGHT_END_HOUR: 6,
     CONF_SOLAR_SAFETY_FACTOR: 0.75,
     CONF_LOAD_PERCENTILE: 60,
     CONF_FALLBACK_LOAD_KW: 1.0,
@@ -120,6 +116,8 @@ OLD_HELPER_OPTIONS = (
     "control_on_option",
     "control_off_option",
 )
+# The rule that filled the battery by a fixed hour, dropped in config entry version 1.4.
+OLD_FULL_BY_MORNING_OPTIONS = ("full_charge_peak_ratio", "night_end_hour")
 HISTORY_DAYS = 14
 LOAD_WINDOW_QUARTERS = 2
 

@@ -42,10 +42,8 @@ from .const import (
     CONF_MAX_DISCHARGE_ENTITY,
     CONF_MAX_DISCHARGE_KW,
     CONF_MIN_CHARGE_W,
-    CONF_NIGHT_END_HOUR,
     CONF_NO_DISCHARGE_FROM,
     CONF_NO_DISCHARGE_TO,
-    CONF_PEAK_RATIO,
     CONF_POWER_ENTITY,
     CONF_POWER_SIGN,
     CONF_RESERVE_PCT,
@@ -162,8 +160,6 @@ def planning_schema(cur: Mapping[str, Any], *, typed_hours: bool = True) -> vol.
             _opt(CONF_WEEKEND_WINDOWS, cur): _entity("sensor", multiple=True),
             _opt(CONF_WEEKEND_SCHEDULE, cur): _entity(["binary_sensor", "switch", "input_boolean"]),
             _opt(CONF_MAIN_FUSE_KW, cur): _number(0, 1000, 0.01, "kW"),
-            _req(CONF_PEAK_RATIO, cur): _number(0, 20, 0.1),
-            _req(CONF_NIGHT_END_HOUR, cur): _number(0, 23, 1),
             _req(CONF_SOLAR_SAFETY_FACTOR, cur): _number(0, 1.5, 0.05),
             _req(CONF_LOAD_PERCENTILE, cur): _number(0, 100, 1, "%"),
             _req(CONF_FALLBACK_LOAD_KW, cur): _number(0, 50, 0.1, "kW"),
@@ -339,8 +335,6 @@ def _check_planning(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, s
         return {CONF_NO_DISCHARGE_TO if start else CONF_NO_DISCHARGE_FROM: "window_needs_both"}
     if start and start == end:
         return {CONF_NO_DISCHARGE_TO: "window_empty"}
-    if float(data[CONF_NIGHT_END_HOUR]) != int(float(data[CONF_NIGHT_END_HOUR])):
-        return {CONF_NIGHT_END_HOUR: "whole_hour"}
     return _check_windows(hass, data)
 
 
@@ -368,7 +362,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a planner."""
 
     VERSION = 1
-    MINOR_VERSION = 3
+    MINOR_VERSION = 4
 
     def __init__(self) -> None:
         """Start empty."""

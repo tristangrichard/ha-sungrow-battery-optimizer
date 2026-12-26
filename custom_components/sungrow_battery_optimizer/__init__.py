@@ -20,6 +20,7 @@ from .const import (
     CONF_LOAD_PERCENTILE,
     DEFAULTS,
     DOMAIN,
+    OLD_FULL_BY_MORNING_OPTIONS,
     OLD_HELPER_OPTIONS,
     OLD_LOAD_PERCENTILE,
     SERVICE_DISABLE_CONTROL,
@@ -77,6 +78,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     1.2 moves the house load percentile off its old default. That made up for a planned battery drain
     that was too low, and with the drain right it would hold back far too much energy.
     1.3 drops the links to the user's own helpers: the planner has its own entities for all of them.
+    1.4 drops the full-by-morning rule's settings: prices and expected use decide when to charge.
     """
     if entry.version > 1:
         return False
@@ -90,14 +92,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.config_entries.async_update_entry(
             entry, data=moved(entry.data), options=moved(entry.options), minor_version=2
         )
-    if entry.minor_version < 3:
-
-        def without_helpers(conf: Mapping[str, Any]) -> dict[str, Any]:
-            return {k: v for k, v in conf.items() if k not in OLD_HELPER_OPTIONS}
-
-        hass.config_entries.async_update_entry(
-            entry, data=without_helpers(entry.data), options=without_helpers(entry.options), minor_version=3
-        )
+    for version, dropped in ((3, OLD_HELPER_OPTIONS), (4, OLD_FULL_BY_MORNING_OPTIONS)):
+        if entry.minor_version < version:
+            hass.config_entries.async_update_entry(
+                entry,
+                data={k: v for k, v in entry.data.items() if k not in dropped},
+                options={k: v for k, v in entry.options.items() if k not in dropped},
+                minor_version=version,
+            )
     return True
 
 

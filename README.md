@@ -15,7 +15,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 - **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
 - **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
 - **Limits export when the export price is low.** While the export price is at or below a threshold you set (0.02 per kWh by default), export is limited to 0 W, so surplus solar isn't paid away at negative prices. When the price rises, the limit goes back to normal (8000 W by default). This has its own switch.
-- **Full by morning before an expensive day.** When a day's peak price is at least twice the night price (adjustable), the battery is filled by 06:00 whatever the forecast says.
+- **Charges as much as pays off, whenever that is.** There are no fixed charging hours. Every quarter the plan weighs all known prices against the use and solar it expects, so it fills up before a long expensive stretch, buys less when only a few hours are expensive, and waits for the afternoon when that is cheaper than the night.
 - **No-discharge window.** If your inverter refuses to discharge at certain hours (for example a discharge schedule set in iSolarCloud), the planner plans around them. It can read the inverter's own schedule from sensors and follow it when it changes, or you type in the hours.
 - **Main fuse.** The battery never charges from the grid beyond what the main fuse leaves after the car.
 - **Planned and past decisions exposed.** The plan (every quarter, and grouped into segments) and today's decisions, with the battery level at the start and end of each, are published as sensor attributes for dashboards.
@@ -63,7 +63,7 @@ The setup flow has five steps. Everything can be changed later under **Configure
 | Name and inverter | Sungrow or generic adapter |
 | Prices, solar and load | Buy price entities, sell price entities, solar forecast entities, house load, EV charger power, solar power |
 | Battery | Level sensor and its scale, stored-energy sensor, battery power sensor and its direction, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
-| Planning | Wear cost, no-discharge window, discharge window sensors (see below), main fuse, full-by-morning peak ratio and hour, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
+| Planning | Wear cost, no-discharge window, discharge window sensors (see below), main fuse, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
 | Inverter entities | The entities the adapter writes, and the normal export limit |
 
 Each step checks what you enter before moving on, during setup and under **Configure**:
@@ -71,7 +71,7 @@ Each step checks what you enter before moving on, during setup and under **Confi
 - Numbers must be in their range (a capacity of 0 or below is refused, for example).
 - Every entity you pick must exist. The battery level must read 0–100 (in %), and the stored-energy and capacity sensors must be in kWh or Wh and not below 0. A sensor that is unavailable at that moment is not checked.
 - The lowest grid charge power can't be above the maximum charge power.
-- A typed no-discharge window needs both a start and an end, and they must differ. The full-by-morning hour is a whole hour.
+- A typed no-discharge window needs both a start and an end, and they must differ.
 - Discharge window sensors must hold a window like `16:00-24:00`.
 - A select's two options (charge and stop) must both be given, must differ and must be options the select offers.
 
@@ -98,7 +98,7 @@ A changed window gives a new plan right away. While the sensors can't be read, t
 | `sensor.<name>_current_action` | Self-consumption, charge from grid, hold, limited discharge, export solar or sell. The attributes give the reason, the discharge limit, whether export is limited and the battery level. |
 | `sensor.<name>_target_level` | Target of the running or next grid charge, on the reserve-relative scale. |
 | `sensor.<name>_next_charge_window` | Start of the next grid charge. The attributes give its end, target, power and maximum price, and every planned window. |
-| `sensor.<name>_plan` | When the plan was made. The attributes give every quarter (action, power, prices, battery level, solar, load), segments and guardrails. |
+| `sensor.<name>_plan` | When the plan was made. The attributes give every quarter (action, power, prices, battery level, solar, load) and segments. |
 | `sensor.<name>_decisions_today` | Number of decisions today. The attributes give `past` (each decision with its start, end, reason and level from/to) and `planned` (upcoming segments). |
 | `sensor.<name>_estimated_savings_vs_self_consumption` | Plan cost against plain self-consumption, over the planned hours. |
 | `sensor.<name>_total_saved` | Money the battery has saved since you set the battery power sensor (see below). The attributes give the energy delivered, the average price avoided, the average cost of that energy, the cost of what is stored now and the wear cost. |
@@ -200,7 +200,7 @@ Pick these entities yourself:
 
 ## How the plan works
 
-Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. On top of the house load it adds the inverter's own draw, measured as what the battery gives beyond the house's use while it runs the house (the `inverter_draw_w` attribute of `sensor.<name>_plan`). That needs a battery power sensor and half an hour of discharging; until then it is 0. It then searches for the cheapest path over the battery level, within the power limits, the reserve, the no-discharge window, the main fuse and the full-by-morning guardrail. It never plans selling from the battery.
+Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. On top of the house load it adds the inverter's own draw, measured as what the battery gives beyond the house's use while it runs the house (the `inverter_draw_w` attribute of `sensor.<name>_plan`). That needs a battery power sensor and half an hour of discharging; until then it is 0. It then searches for the cheapest path over the battery level, within the power limits, the reserve, the no-discharge window and the main fuse. It never plans selling from the battery.
 
 Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency.
 

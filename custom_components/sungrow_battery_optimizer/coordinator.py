@@ -43,10 +43,8 @@ from .const import (
     CONF_MAX_CHARGE_KW,
     CONF_MAX_DISCHARGE_KW,
     CONF_MIN_CHARGE_W,
-    CONF_NIGHT_END_HOUR,
     CONF_NO_DISCHARGE_FROM,
     CONF_NO_DISCHARGE_TO,
-    CONF_PEAK_RATIO,
     CONF_POWER_ENTITY,
     CONF_POWER_SIGN,
     CONF_RESERVE_PCT,
@@ -193,7 +191,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         """Planner settings from the options."""
         c = self.conf
         fuse = c.get(CONF_MAIN_FUSE_KW)
-        ratio = c.get(CONF_PEAK_RATIO)
         return PlannerSettings(
             capacity_kwh=float(c[CONF_CAPACITY_KWH]),
             reserve_pct=float(c[CONF_RESERVE_PCT]),
@@ -203,8 +200,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             charge_efficiency=float(c[CONF_CHARGE_EFFICIENCY]),
             discharge_efficiency=float(c[CONF_DISCHARGE_EFFICIENCY]),
             wear_cost_per_kwh=float(c[CONF_WEAR_COST]),
-            full_charge_peak_ratio=float(ratio) if ratio else None,
-            night_end_hour=int(c[CONF_NIGHT_END_HOUR]),
             no_discharge_from=_time(c.get(CONF_NO_DISCHARGE_FROM)),
             no_discharge_to=_time(c.get(CONF_NO_DISCHARGE_TO)),
             discharge_schedule=self.discharge_schedule,

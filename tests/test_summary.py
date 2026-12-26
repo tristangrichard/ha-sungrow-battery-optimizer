@@ -33,7 +33,7 @@ def plan(start_hour: float, *parts: tuple[float, str, float, float], level: floa
             )
             soc += change
             t += QUARTER
-    return {"t": first, "capacityKwh": 10, "reserveKwh": 0, "guardrails": [], "steps": steps}
+    return {"t": first, "capacityKwh": 10, "reserveKwh": 0, "steps": steps}
 
 
 def lines(p: dict) -> list[str]:

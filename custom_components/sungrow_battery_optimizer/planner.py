@@ -1,7 +1,7 @@
 """Turns readings into a plan and the plan into commands.
 
 Around the optimiser: it builds the quarters
-from prices, solar and house load, adds the 06:00 guardrail and the main-fuse cap, runs the
+from prices, solar and house load, adds the main-fuse cap, runs the
 optimiser, and derives what the executor needs: the grid-charge windows for the next 24 hours
 and the discharge limit per quarter. Pure Python, no Home Assistant imports.
 """
@@ -18,11 +18,9 @@ from typing import Any
 from .optimizer import (
     QUARTER_MS,
     Battery,
-    MinSoc,
     Options,
     Quarter,
     Result,
-    full_charge_constraints,
     js_round,
     optimise_battery,
     quarter_of_day,
@@ -79,8 +77,6 @@ class PlannerSettings:
     charge_efficiency: float = 0.94
     discharge_efficiency: float = 0.95
     wear_cost_per_kwh: float = 0.1
-    full_charge_peak_ratio: float | None = 2.0  # None turns the 06:00 guardrail off
-    night_end_hour: int = 6
     no_discharge_from: time | None = None
     no_discharge_to: time | None = None
     discharge_schedule: DischargeSchedule | None = None  # replaces the no-discharge window
@@ -148,7 +144,6 @@ class Plan:
     result: Result
     quarters: list[Quarter]
     battery: Battery
-    guardrails: list[MinSoc]
     charges: list[ChargeWindow]
     discharge: list[DischargeLimit]
     max_discharge_w: int  # for now, with the EV cap
@@ -260,14 +255,7 @@ def plan_from_quarters(
 ) -> Plan | None:
     """Optimise and derive the commands. None when there's no feasible plan."""
     quarter_start = now // QUARTER_MS * QUARTER_MS
-    guardrails = (
-        full_charge_constraints(
-            quarters, battery, tz, peak_ratio=settings.full_charge_peak_ratio, night_end_hour=settings.night_end_hour
-        )
-        if settings.full_charge_peak_ratio
-        else []
-    )
-    opts = Options(wear_cost_per_kwh=settings.wear_cost_per_kwh, min_soc_at=guardrails)
+    opts = Options(wear_cost_per_kwh=settings.wear_cost_per_kwh)
     result = optimise_battery(quarters, battery, opts)
     if not result.feasible:
         return None
@@ -333,7 +321,6 @@ def plan_from_quarters(
         result=result,
         quarters=quarters,
         battery=battery,
-        guardrails=guardrails,
         charges=charges,
         discharge=discharge,
         max_discharge_w=max_w,

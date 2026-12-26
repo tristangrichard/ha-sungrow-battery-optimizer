@@ -13,8 +13,8 @@ export x sell price + wear on discharge.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, tzinfo
+from dataclasses import dataclass
+from datetime import datetime, tzinfo
 import math
 from typing import Any
 
@@ -58,17 +58,6 @@ class Battery:
 
 
 @dataclass
-class MinSoc:
-    """From ``time`` (until ``until``, if given) the battery must hold at least ``soc_kwh``."""
-
-    time: int
-    soc_kwh: float
-    until: int | None = None
-    peak: float | None = None
-    night_price: float | None = None
-
-
-@dataclass
 class Options:
     """Optimiser options."""
 
@@ -78,7 +67,6 @@ class Options:
     allow_grid_charge: bool = True
     allow_battery_export: bool = False  # the battery only covers the house, it never sells
     terminal_value_per_kwh: float | None = None  # None = estimate it
-    min_soc_at: list[MinSoc] = field(default_factory=list)
 
 
 @dataclass
@@ -231,16 +219,6 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
     )
     level_kwh = [i * step for i in range(levels + 1)]
 
-    # Lowest battery level allowed at the end of each quarter.
-    floor_after = []
-    for q in quarters:
-        end = q.start + QUARTER_MS
-        level = min_level
-        for c in opts.min_soc_at:
-            if end >= c.time and (c.until is None or end <= c.until):
-                level = max(level, min(levels, math.ceil(c.soc_kwh / step - 1e-9)))
-        floor_after.append(level)
-
     max_up = math.ceil(battery.max_charge_kw * h * battery.charge_efficiency / step)
     lowest = level_kwh[min_level]
     highest = level_kwh[levels]
@@ -248,20 +226,20 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
     def natural_end(soc: float, q: Quarter) -> float:
         return min(highest, max(min(soc, lowest), natural_soc(soc, q, battery, h)))
 
-    def targets(soc: float, natural: float, floor: int) -> Iterator[float]:
+    def targets(soc: float, natural: float) -> Iterator[float]:
         """Levels worth considering for the end of a quarter that starts at soc.
 
         Self-consumption and holding are exact, so a small load isn't rounded away. Only
         charging, and selling when allowed, moves to a whole step.
         """
-        yield max(natural, min(soc, level_kwh[floor]))
+        yield natural
         yield soc
         first = math.floor(soc / step + 1e-6) + 1
-        for j in range(max(floor, first), min(levels, first + max_up) + 1):
-            if level_kwh[j] - soc >= step / 2 or j == floor:
+        for j in range(max(min_level, first), min(levels, first + max_up) + 1):
+            if level_kwh[j] - soc >= step / 2 or j == min_level:
                 yield level_kwh[j]
         if opts.allow_battery_export:
-            for j in range(floor, first):
+            for j in range(min_level, first):
                 yield level_kwh[j]
 
     def value_at(values: list[float], soc: float) -> float:
@@ -278,9 +256,7 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
         q = quarters[t]
         natural = natural_end(soc, q)
         best, end = INF, soc
-        for target in targets(soc, natural, floor_after[t]):
-            if target < level_kwh[floor_after[t]] - 1e-6:
-                continue
+        for target in targets(soc, natural):
             later = value_at(after, target)
             if not math.isfinite(later):
                 continue
@@ -482,57 +458,3 @@ def _to_ms(t: Any) -> int | None:
     if isinstance(t, datetime):
         return int(t.timestamp() * 1000)
     return None
-
-
-def full_charge_constraints(
-    quarters: Sequence[Quarter],
-    battery: Battery,
-    tz: tzinfo,
-    *,
-    peak_ratio: float = 2,
-    night_end_hour: int = 6,
-    quarter_hours: float = 0.25,
-    step_kwh: float = 0.1,
-) -> list[MinSoc]:
-    """Guardrail for expensive days: be full at ``night_end_hour``.
-
-    For each local day in the plan whose most expensive quarter after ``night_end_hour`` costs
-    at least ``peak_ratio`` times the cheapest quarter before it, the battery must be full then,
-    or as full as full-power charging can still get it.
-    """
-    if not quarters:
-        return []
-    constraints: list[MinSoc] = []
-    first = quarters[0].start
-    days: list[Any] = []
-    for q in quarters:
-        d = _local(q.start, tz).date()
-        if d not in days:
-            days.append(d)
-    for day in days:
-        night_end = datetime(day.year, day.month, day.day, night_end_hour, tzinfo=tz)
-        end = int(night_end.timestamp() * 1000)
-        if end <= first:
-            continue  # this morning has passed
-        before = [q for q in quarters if q.start < end]
-        after = [q for q in quarters if q.start >= end and _local(q.start, tz).date() == day]
-        if not before or not after:
-            continue
-        night_price = min(q.buy for q in before)
-        peak = max(q.buy for q in after)
-        if not night_price > 0 or peak < peak_ratio * night_price:
-            continue
-        quarters_left = math.floor((end - first) / QUARTER_MS + 0.5)
-        per_quarter = (
-            math.floor(battery.max_charge_kw * quarter_hours * battery.charge_efficiency / step_kwh + 1e-9) * step_kwh
-        )
-        reachable = math.floor(battery.soc_kwh / step_kwh + 1e-6) * step_kwh + quarters_left * per_quarter
-        soc = js_round(min(battery.capacity_kwh, reachable), 2)
-        constraints.append(MinSoc(time=end, until=end, soc_kwh=soc, peak=peak, night_price=night_price))
-    return constraints
-
-
-def next_midnight(ms: int, tz: tzinfo) -> int:
-    """Epoch ms of the local midnight after ``ms``."""
-    d = _local(ms, tz).date() + timedelta(days=1)
-    return int(datetime(d.year, d.month, d.day, tzinfo=tz).timestamp() * 1000)

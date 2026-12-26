@@ -44,7 +44,7 @@ def test_stores_charge_windows_and_discharge_limits():
     buy = prices(now, lambda h: 1.0 if h < 4 else 4.0 if h < 20 else 1.5)
     plan = make_plan(inputs(now, buy), SETTINGS, TZ)
     assert plan is not None and plan.t == now
-    assert plan.charges, "the 06:00 guardrail needs a night charge"
+    assert plan.charges, "an expensive day needs a night charge"
     w = plan.charges[0]
     assert now <= w.start < w.end <= local_ms(2026, 11, 28, 6, 0)
     assert w.target_level == 100
@@ -57,7 +57,7 @@ def test_stores_charge_windows_and_discharge_limits():
 def test_partial_charge_target_is_on_reserve_relative_scale():
     now = local_ms(2026, 11, 28, 1, 0)
     buy = prices(now, lambda h: 1.5 if h < 1 else 2.6 if h < 12 else 1.5)
-    plan = make_plan(inputs(now, buy), PlannerSettings(**{**SETTINGS.__dict__, "full_charge_peak_ratio": None}), TZ)
+    plan = make_plan(inputs(now, buy), SETTINGS, TZ)
     w = plan.charges[0]
     end_kwh = next(s for s in plan.result.steps if s.start == w.end - QUARTER_MS).soc_end_kwh
     assert 2 < end_kwh < 9.6

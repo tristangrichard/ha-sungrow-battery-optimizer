@@ -356,6 +356,19 @@ async def test_grid_charging_switch_stops_a_running_charge(hass_tz, calls):
     assert ("select.battery_forced_charge_discharge", "Stop (default)") in writes(calls)
 
 
+async def test_upgrade_drops_the_full_by_morning_rule(hass_tz, calls):
+    set_states(hass_tz)
+    old = {"full_charge_peak_ratio": 2.0, "night_end_hour": 6}
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Battery", options={**OPTIONS, **old, "load_percentile": 70}, version=1, minor_version=3
+    )
+    entry.add_to_hass(hass_tz)
+    assert await hass_tz.config_entries.async_setup(entry.entry_id)
+    assert entry.minor_version == 4
+    assert not old.keys() & entry.options.keys()
+    assert entry.options["load_percentile"] == 70
+
+
 async def test_upgrade_drops_the_links_to_helpers_and_keeps_control(hass_tz, calls, hass_storage):
     hass = hass_tz
     set_states(hass)
@@ -382,7 +395,7 @@ async def test_upgrade_drops_the_links_to_helpers_and_keeps_control(hass_tz, cal
     hass_storage[key] = {"version": 1, "key": key, "data": {"control_enabled": True, "grid_charging_allowed": True}}
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == 3
+    assert entry.minor_version == 4
     assert not helpers.keys() & entry.options.keys()
     assert entry.options["load_percentile"] == 90, "only the first upgrade moves the old default"
     assert hass.states.get("switch.battery_control").state == "on", "as saved, whatever the helpers say"
@@ -555,7 +568,7 @@ async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, afte
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
     assert entry.options["load_percentile"] == after
-    assert entry.minor_version == 3
+    assert entry.minor_version == 4
 
 
 async def set_percentile(hass: HomeAssistant, value: float) -> None:

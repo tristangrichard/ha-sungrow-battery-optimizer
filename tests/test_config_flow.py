@@ -28,8 +28,6 @@ PLANNING = {
     "wear_cost_per_kwh": 0.1,
     "no_discharge_from": "10:00:00",
     "no_discharge_to": "16:00:00",
-    "full_charge_peak_ratio": 2,
-    "night_end_hour": 6,
     "solar_safety_factor": 0.75,
     "load_percentile": 90,
     "fallback_load_kw": 1.0,
@@ -180,7 +178,6 @@ async def test_rejects_a_minimum_charge_above_the_maximum(hass: HomeAssistant):
         ({"no_discharge_to": None}, {"no_discharge_to": "window_needs_both"}),
         ({"no_discharge_from": None}, {"no_discharge_from": "window_needs_both"}),
         ({"no_discharge_to": "10:00:00"}, {"no_discharge_to": "window_empty"}),
-        ({"night_end_hour": 6.5}, {"night_end_hour": "whole_hour"}),
     ],
 )
 async def test_rejects_planning_settings_that_dont_fit_together(hass: HomeAssistant, change, errors):

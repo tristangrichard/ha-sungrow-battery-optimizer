@@ -60,7 +60,6 @@ def plan_dict(plan: Plan) -> dict[str, Any]:
         "t": plan.t,
         "capacityKwh": plan.battery.capacity_kwh,
         "reserveKwh": plan.battery.min_soc_kwh,
-        "guardrails": [{"time": g.time, "socKwh": g.soc_kwh} for g in plan.guardrails],
         "steps": [
             {
                 "start": s.start,
@@ -355,13 +354,8 @@ class Describer:
                 price = self._avg(g["steps"], "buy", "gridChargeKwh")
                 kw = max((s.get("gridChargeKwh") or 0) for s in g["steps"]) / 0.25
                 u = uses_after(g["end"], 3)
-                guard = next(
-                    (x for x in plan.get("guardrails") or [] if g["start"] <= x["time"] <= g["end"] + 8 * HOUR_MS), None
-                )
                 via = self._avg(u["via"]["steps"], "buy", "gridChargeKwh") if u and u.get("via") else None
-                if guard and (not u or u["kwh"] < grid / 2):
-                    why = f", to be full by {self._hhmm(guard['time'])} before an expensive day"
-                elif u and via is not None and u["price"] > price and via > price:
+                if u and via is not None and u["price"] > price and via > price:
                     why = (
                         f", {self._much(price, via)}cheaper than the next charge"
                         f" {self._when(u['via']['start'], now)} ({self._kr(via)})"

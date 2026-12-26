@@ -119,7 +119,6 @@ def _plan_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
         "no_discharge_source": (
             "inverter" if c.discharge_schedule else "options" if c.conf.get(CONF_NO_DISCHARGE_FROM) else None
         ),
-        "guardrails": [{"time": _iso(g.time), "soc_kwh": g.soc_kwh} for g in plan.guardrails],
         "segments": [
             {
                 "start": _iso(g.start),
@@ -363,9 +362,7 @@ class PlannerSensor(PlannerEntity, SensorEntity):
 
     entity_description: PlannerSensorDescription
     # Kept out of the recorder: the plan's steps run to about 15 KB.
-    _unrecorded_attributes = frozenset(
-        {"steps", "segments", "guardrails", "windows", "warnings", "last_error", "past", "planned"}
-    )
+    _unrecorded_attributes = frozenset({"steps", "segments", "windows", "warnings", "last_error", "past", "planned"})
 
     def __init__(self, coordinator: PlannerCoordinator, description: PlannerSensorDescription) -> None:
         """Set up."""
