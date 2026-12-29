@@ -195,3 +195,22 @@ def test_gentle_charging_works_in_any_currency():
         return [w.power_w for w in make_plan(inputs(now, buy, soc_kwh=1.0), settings, TZ).charges]
 
     assert powers(0.1) == powers(1)
+
+
+def test_automatic_wear_cost_plans_the_same_in_any_currency():
+    now = local_ms(2026, 11, 28, 0, 0)
+
+    def plan(scale, wear=None):
+        buy = prices(now, lambda h: scale * (1.0 if h < 6 else 1.25 if h < 20 else 1.1), hours=24)
+        return make_plan(inputs(now, buy, soc_kwh=1.0), replace(SETTINGS, wear_cost_per_kwh=wear), TZ)
+
+    def charged(p):
+        # Not quarter by quarter: which of several equally cheap ones it takes is arbitrary.
+        return round(sum(s.grid_charge_kwh for s in p.result.steps), 2), p.result.steps[23].soc_end_kwh
+
+    kroner, euro = plan(1), plan(0.13)
+    assert kroner.charges
+    assert charged(euro) == charged(kroner)
+    assert abs(euro.wear_cost_per_kwh - 0.13 * kroner.wear_cost_per_kwh) < 1e-9
+    assert not plan(0.13, wear=0.1).charges, "one amount for every currency stops worthwhile charges"
+    assert plan(1, wear=0).wear_cost_per_kwh == 0, "0 is an amount, not automatic"

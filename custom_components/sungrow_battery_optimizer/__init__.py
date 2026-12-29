@@ -21,12 +21,14 @@ from .const import (
     ATTR_CONFIG_ENTRY_ID,
     CONF_LOAD_PERCENTILE,
     CONF_MAX_DISCHARGE_KW,
+    CONF_WEAR_COST,
     DEFAULTS,
     DOMAIN,
     OLD_EXPORT_NORMAL_W,
     OLD_FULL_BY_MORNING_OPTIONS,
     OLD_HELPER_OPTIONS,
     OLD_LOAD_PERCENTILE,
+    OLD_WEAR_COST,
     SERVICE_DISABLE_CONTROL,
     SERVICE_ENABLE_CONTROL,
     SERVICE_PLAN_NOW,
@@ -85,6 +87,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     1.3 drops the links to the user's own helpers: the planner has its own entities for all of them.
     1.4 drops the full-by-morning rule's settings: prices and expected use decide when to charge.
     1.5 drops the export limit to go back to: the inverter's own limits are read and restored.
+    1.6 drops a wear cost still on its old default, one amount for every currency: it now follows
+    the prices unless an amount is set.
     """
     if entry.version > 1:
         return False
@@ -113,6 +117,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             data={k: v for k, v in entry.data.items() if k != OLD_EXPORT_NORMAL_W},
             options={k: v for k, v in entry.options.items() if k != OLD_EXPORT_NORMAL_W},
             minor_version=5,
+        )
+    if entry.minor_version < 6:
+
+        def automatic(conf: Mapping[str, Any]) -> dict[str, Any]:
+            return {k: v for k, v in conf.items() if k != CONF_WEAR_COST or v != OLD_WEAR_COST}
+
+        hass.config_entries.async_update_entry(
+            entry, data=automatic(entry.data), options=automatic(entry.options), minor_version=6
         )
     return True
 

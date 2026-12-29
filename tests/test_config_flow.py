@@ -118,11 +118,12 @@ async def test_options_flow_changes_and_clears(hass: HomeAssistant):
     assert r["step_id"] == "init"
     r = await hass.config_entries.options.async_configure(r["flow_id"], SOURCES)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {**BATTERY, "reserve_pct": 15})
-    planning = {k: v for k, v in PLANNING.items() if not k.startswith("no_discharge")}
+    planning = {k: v for k, v in PLANNING.items() if not k.startswith(("no_discharge", "wear"))}
     r = await hass.config_entries.options.async_configure(r["flow_id"], planning)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["reserve_pct"] == 15
+    assert "wear_cost_per_kwh" not in entry.options, "emptied: automatic"
     assert "no_discharge_from" not in entry.options
 
 

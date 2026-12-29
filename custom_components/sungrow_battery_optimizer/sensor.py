@@ -113,6 +113,7 @@ def _plan_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
         "capacity_kwh": plan.battery.capacity_kwh,
         "reserve_kwh": round(plan.battery.min_soc_kwh, 2),
         "terminal_value_per_kwh": plan.result.terminal_value_per_kwh,
+        "wear_cost_per_kwh": round(plan.wear_cost_per_kwh, 4),
         "solar_source": s.solar_source,
         "learned_quarters": s.learned_quarters,
         "inverter_draw_w": round(c.inverter_draw.known_w),

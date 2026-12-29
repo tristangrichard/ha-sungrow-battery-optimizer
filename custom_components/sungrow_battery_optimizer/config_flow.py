@@ -148,7 +148,7 @@ def planning_schema(cur: Mapping[str, Any], *, typed_hours: bool = True) -> vol.
     """How to plan."""
     return vol.Schema(
         {
-            _req(CONF_WEAR_COST, cur): _number(0, 10, 0.01),
+            _opt(CONF_WEAR_COST, cur): _number(0, 100, 0.001),
             **(
                 {
                     _opt(CONF_NO_DISCHARGE_FROM, cur): sel.TimeSelector(),
@@ -343,7 +343,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a planner. Fills in what it finds; under Configure, an empty field stays empty."""
 
     VERSION = 1
-    MINOR_VERSION = 5
+    MINOR_VERSION = 6
 
     def __init__(self) -> None:
         """Start empty."""

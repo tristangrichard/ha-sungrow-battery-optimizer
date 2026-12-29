@@ -66,7 +66,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .executor import ChargeState, ChargeThrottle, Decision, decide, export_limited, plan_is_fresh, window_now
-from .optimizer import QUARTER_MS, build_load_profile
+from .optimizer import QUARTER_MS, automatic_wear_cost, build_load_profile
 from .planner import DischargeSchedule, Plan, PlannerInputs, PlannerSettings, Window, lookup, make_plan, parse_window
 from .savings import Flow, InverterDraw, SavingsLedger
 from .sources import merge_prices, merge_solar
@@ -206,7 +206,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             min_charge_w=float(c[CONF_MIN_CHARGE_W]),
             charge_efficiency=float(c[CONF_CHARGE_EFFICIENCY]),
             discharge_efficiency=float(c[CONF_DISCHARGE_EFFICIENCY]),
-            wear_cost_per_kwh=float(c[CONF_WEAR_COST]),
+            wear_cost_per_kwh=None if (wear := c.get(CONF_WEAR_COST)) is None else float(wear),
             no_discharge_from=_time(c.get(CONF_NO_DISCHARGE_FROM)),
             no_discharge_to=_time(c.get(CONF_NO_DISCHARGE_TO)),
             discharge_schedule=self.discharge_schedule,
@@ -214,6 +214,11 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             ev_threshold_w=float(c[CONF_EV_THRESHOLD_W]),
             gentle_charging=self.snapshot.gentle_charging,
         )
+
+    def wear_cost_per_kwh(self) -> float:
+        """The wear cost that is set, else the automatic one from the known prices."""
+        wear = self.conf.get(CONF_WEAR_COST)
+        return automatic_wear_cost(self.buy_prices().values()) if wear is None else float(wear)
 
     @property
     def window_entities(self) -> list[str]:
@@ -600,7 +605,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             None if stored is None else stored - reserve,
             charge_efficiency=float(self.conf[CONF_CHARGE_EFFICIENCY]),
             discharge_efficiency=float(self.conf[CONF_DISCHARGE_EFFICIENCY]),
-            wear_cost_per_kwh=float(self.conf[CONF_WEAR_COST]),
+            wear_cost_per_kwh=self.wear_cost_per_kwh(),
         )
         if now_ms - self._savings_saved >= SAVINGS_SAVE_MS:
             self._savings_saved = now_ms

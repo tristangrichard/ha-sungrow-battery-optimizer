@@ -95,7 +95,6 @@ DEFAULTS = {
     CONF_MIN_CHARGE_W: 1000,
     CONF_CHARGE_EFFICIENCY: 0.94,
     CONF_DISCHARGE_EFFICIENCY: 0.95,
-    CONF_WEAR_COST: 0.1,
     CONF_SOLAR_SAFETY_FACTOR: 0.75,
     CONF_LOAD_PERCENTILE: 60,
     CONF_FALLBACK_LOAD_KW: 1.0,
@@ -105,6 +104,7 @@ DEFAULTS = {
 }
 
 STORAGE_VERSION = 1
+OLD_WEAR_COST = 0.1  # the default in any currency, before config entry version 1.6
 OLD_LOAD_PERCENTILE = 90  # the default before config entry version 1.2
 # Links to the user's own helpers, dropped in config entry version 1.3.
 OLD_HELPER_OPTIONS = (

@@ -21,6 +21,7 @@ from .optimizer import (
     Options,
     Quarter,
     Result,
+    automatic_wear_cost,
     js_round,
     optimise_battery,
     quarter_of_day,
@@ -76,7 +77,7 @@ class PlannerSettings:
     min_charge_w: float = 1000.0
     charge_efficiency: float = 0.94
     discharge_efficiency: float = 0.95
-    wear_cost_per_kwh: float = 0.1
+    wear_cost_per_kwh: float | None = None  # None = a share of the average buy price
     no_discharge_from: time | None = None
     no_discharge_to: time | None = None
     discharge_schedule: DischargeSchedule | None = None  # replaces the no-discharge window
@@ -152,6 +153,7 @@ class Plan:
     ev_capped: bool
     self_consumption_cost: float
     self_consumption_net_cost: float
+    wear_cost_per_kwh: float = 0.0  # as used, set or automatic
 
     @property
     def first(self):
@@ -250,13 +252,14 @@ def plan_from_quarters(
     tz: tzinfo,
     *,
     now: int,
+    wear: float,
     house_w: float | None = None,
     ev_w: float = 0.0,
     pv_w: float = 0.0,
 ) -> Plan | None:
     """Optimise and derive the commands. None when there's no feasible plan."""
     quarter_start = now // QUARTER_MS * QUARTER_MS
-    opts = Options(wear_cost_per_kwh=settings.wear_cost_per_kwh, gentle_charging=settings.gentle_charging)
+    opts = Options(wear_cost_per_kwh=wear, gentle_charging=settings.gentle_charging)
     result = optimise_battery(quarters, battery, opts)
     if not result.feasible:
         return None
@@ -316,7 +319,7 @@ def plan_from_quarters(
     base_cost, base_net = self_consumption_cost(
         quarters,
         battery,
-        Options(wear_cost_per_kwh=settings.wear_cost_per_kwh, terminal_value_per_kwh=result.terminal_value_per_kwh),
+        Options(wear_cost_per_kwh=wear, terminal_value_per_kwh=result.terminal_value_per_kwh),
     )
     return Plan(
         t=quarter_start,
@@ -331,6 +334,7 @@ def plan_from_quarters(
         ev_capped=ev_capped,
         self_consumption_cost=base_cost,
         self_consumption_net_cost=base_net,
+        wear_cost_per_kwh=wear,
     )
 
 
@@ -340,6 +344,10 @@ def make_plan(inputs: PlannerInputs, settings: PlannerSettings, tz: tzinfo, *, p
     if len(quarters) < 4:
         return None
     battery = make_battery(inputs, settings)
+    wear = settings.wear_cost_per_kwh
+    if wear is None:
+        # From all known prices, today's past ones too, so it doesn't drift as the day goes by.
+        wear = automatic_wear_cost(inputs.buy.values())
     return plan_from_quarters(
-        quarters, battery, settings, tz, now=inputs.now, house_w=inputs.house_w, ev_w=inputs.ev_w, pv_w=pv_w
+        quarters, battery, settings, tz, now=inputs.now, wear=wear, house_w=inputs.house_w, ev_w=inputs.ev_w, pv_w=pv_w
     )

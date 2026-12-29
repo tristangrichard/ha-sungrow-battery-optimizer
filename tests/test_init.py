@@ -384,7 +384,7 @@ async def test_upgrade_drops_the_full_by_morning_rule(hass_tz, calls):
     )
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
-    assert entry.minor_version == 5
+    assert entry.minor_version == 6
     assert not old.keys() & entry.options.keys()
     assert entry.options["load_percentile"] == 70
 
@@ -415,7 +415,7 @@ async def test_upgrade_drops_the_links_to_helpers_and_keeps_control(hass_tz, cal
     hass_storage[key] = {"version": 1, "key": key, "data": {"control_enabled": True, "grid_charging_allowed": True}}
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == 5
+    assert entry.minor_version == 6
     assert not helpers.keys() & entry.options.keys()
     assert entry.options["load_percentile"] == 90, "only the first upgrade moves the old default"
     assert hass.states.get("switch.battery_control").state == "on", "as saved, whatever the helpers say"
@@ -588,7 +588,7 @@ async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, afte
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
     assert entry.options["load_percentile"] == after
-    assert entry.minor_version == 5
+    assert entry.minor_version == 6
 
 
 async def set_percentile(hass: HomeAssistant, value: float) -> None:
@@ -741,3 +741,21 @@ async def test_discharge_windows_are_saved_when_first_read(hass_tz, calls, hass_
     assert entry.runtime_data.discharge_schedule is not None
     saved = hass_storage[key]["data"]["discharge_schedule"]
     assert saved == {"weekday": [[960, 1440], [0, 600]], "weekend": [[0, 1440]]}
+
+
+@pytest.mark.parametrize(("before", "after"), [(0.1, None), (0.25, 0.25), (0, 0)])
+async def test_old_default_wear_cost_becomes_automatic(hass_tz, calls, before, after):
+    set_states(hass_tz)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Battery", options={**OPTIONS, "wear_cost_per_kwh": before}, version=1, minor_version=5
+    )
+    entry.add_to_hass(hass_tz)
+    assert await hass_tz.config_entries.async_setup(entry.entry_id)
+    await hass_tz.async_block_till_done()
+    assert entry.minor_version == 6
+    assert entry.options.get("wear_cost_per_kwh") == after
+    coordinator = entry.runtime_data
+    prices = coordinator.buy_prices().values()
+    expected = 0.05 * sum(prices) / len(prices) if after is None else after
+    assert coordinator.wear_cost_per_kwh() == pytest.approx(expected), "what the savings count"
+    assert coordinator.snapshot.plan.wear_cost_per_kwh == pytest.approx(expected), "what the plan uses"

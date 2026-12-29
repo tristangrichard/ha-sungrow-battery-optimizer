@@ -8,7 +8,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 
 ## Features
 
-- **Reduces energy cost.** Every quarter of an hour it finds the cheapest way to run the battery over all known prices (today, and tomorrow once published), using dynamic programming over the battery level. It counts charge and discharge losses, a wear cost per kWh, and the value of energy still stored when the prices run out. It compares the plan with plain self-consumption and publishes the estimated saving.
+- **Reduces energy cost.** Every quarter of an hour it finds the cheapest way to run the battery over all known prices (today, and tomorrow once published), using dynamic programming over the battery level. It counts charge and discharge losses, a wear cost per kWh (5% of the average buy price, so it fits any currency, unless you set an amount), and the value of energy still stored when the prices run out. It compares the plan with plain self-consumption and publishes the estimated saving.
 - **Counts what the battery saves.** With a battery power sensor, it keeps a running total, and daily, monthly and yearly totals, of the money the battery really saved: the price of the grid power it replaced, less what the stored energy cost. It measures the battery itself, so it also counts in shadow mode.
 - **Plans from prices and production.** It reads buy and sell prices, the solar forecast (pessimistic p10 where available) and a house-load profile it learns from your own history. That profile is the average per quarter of the day over the last 14 days, scaled to how much your house uses in total: with the house load percentile at 60 (the default) each six-hour part of the day is planned a little busier than a typical one. The percentile is of those totals, so it works the same for a steady house and one with short, heavy loads.
 - **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
@@ -219,6 +219,8 @@ Pick these entities yourself:
 Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. On top of the house load it adds the inverter's own draw, measured as what the battery gives beyond the house's use while it runs the house (the `inverter_draw_w` attribute of `sensor.<name>_plan`). That needs a battery power sensor and half an hour of discharging; until then it is 0. It then searches for the cheapest path over the battery level, within the power limits, the reserve, the no-discharge window and the main fuse. It never plans selling from the battery.
 
 With gentle charging on, a kWh from the grid counts up to 2% of the average price extra while planning, in proportion to the charge power and never less than at a third of full power. That only steers the choice: the published cost is what you pay. Each charge window then runs at its average power, so it takes the whole window.
+
+Every kWh taken out of the battery counts a wear cost: 5% of the average of the known buy prices, or the amount you set under Planning. The `wear_cost_per_kwh` attribute of `sensor.<name>_plan` shows what the plan used.
 
 Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency.
 

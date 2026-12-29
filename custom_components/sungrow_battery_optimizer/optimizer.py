@@ -50,6 +50,9 @@ class Quarter:
 GENTLE_SHARE = 0.02
 GENTLE_FLOOR = 1 / 3
 
+# Battery wear per kWh taken out, as a share of the average price, so it works in any currency.
+WEAR_SHARE = 0.05
+
 
 @dataclass
 class Battery:
@@ -139,6 +142,12 @@ def estimate_terminal_value(quarters: Sequence[Quarter], charge_efficiency: floa
     if not prices:
         return 0.0
     return min(prices) / charge_efficiency
+
+
+def automatic_wear_cost(prices: Iterable[float]) -> float:
+    """Wear per kWh taken out of the battery when no amount is set: a share of the average price."""
+    known = [abs(p) for p in prices if math.isfinite(p)]
+    return WEAR_SHARE * sum(known) / len(known) if known else 0.0
 
 
 def gentle_rate(quarters: Sequence[Quarter]) -> float:
