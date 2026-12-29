@@ -7,6 +7,7 @@
   full power without a plan for the quarter.
 - Export limit: limit export to 0 W while the export price is at or below a threshold (default
   0.02), so surplus solar isn't paid away.
+- Main fuse: a charge never gets more power than the fuse leaves, whatever the plan says.
 - Writes: send a changed value, re-send it at most once a minute until the inverter reads it
   back, give up after 15 minutes, never re-send a confirmed value.
 
@@ -25,6 +26,8 @@ from .planner import HOLD_W, ChargeWindow, Plan
 PLAN_MAX_AGE_MS = 30 * 60 * 1000
 RESEND_MS = 50 * 1000
 GIVE_UP_MS = 15 * 60 * 1000
+RAISE_AFTER_MS = 5 * 60 * 1000
+FUSE_STEP_W = 100
 
 
 @dataclass
@@ -162,6 +165,46 @@ def export_limited(sell_now: float | None, *, threshold: float | None) -> tuple[
     return False, ""
 
 
+class ChargeThrottle:
+    """The power a running charge gets: the planned power, within what the main fuse leaves now.
+
+    Lowered at once, in steps of 100 W, and paused (0 W) when less than the lowest charge power is
+    left. Raised only after five minutes with more room, to the least there was in that time.
+    """
+
+    def __init__(self) -> None:
+        """Nothing sent yet."""
+        self._planned: int | None = None
+        self._power = 0
+        self._more_since: int | None = None
+        self._more_w = 0
+
+    def reset(self) -> None:
+        """The charge ended."""
+        self._planned = None
+
+    def update(self, planned_w: int, room_w: float | None, min_w: float, now: int) -> int:
+        """The power for now. ``room_w`` is what the fuse leaves, None without a fuse limit."""
+        target = planned_w
+        if room_w is not None and room_w < planned_w:
+            target = max(0, int(room_w // FUSE_STEP_W * FUSE_STEP_W))
+            if target < min_w:
+                target = 0
+        if planned_w != self._planned or target <= self._power:
+            self._planned = planned_w
+            self._power = target
+            self._more_since = None
+            return target
+        if self._more_since is None:
+            self._more_since = now
+            self._more_w = target
+        self._more_w = min(self._more_w, target)
+        if now - self._more_since >= RAISE_AFTER_MS:
+            self._power = self._more_w
+            self._more_since = None
+        return self._power
+
+
 @dataclass
 class _Sent:
     value: Any
@@ -194,6 +237,11 @@ class EnsureWriter:
         """The last value wanted for an entity."""
         s = self._sent.get(entity_id)
         return s.value if s else None
+
+    def settled(self, entity_id: str) -> bool:
+        """Nothing more will be sent: the value arrived, or it was given up."""
+        s = self._sent.get(entity_id)
+        return s is None or s.confirmed
 
     def check(
         self,

@@ -101,8 +101,7 @@
           "idle_option": "Select option that stops charging",
           "charge_power_entity": "Charge power",
           "export_limit_switch_entity": "Export power limit switch",
-          "export_limit_entity": "Export power limit",
-          "export_normal_w": "Export limit when not limiting"
+          "export_limit_entity": "Export power limit"
         },
         "data_description": {
           "charge_option": "Only for a select.",
@@ -110,7 +109,6 @@
           "charge_power_entity": "Optional: a number in W.",
           "max_discharge_entity": "A number in W. 10 W holds the battery.",
           "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
-          "export_normal_w": "What the export limit number goes back to when export isn't limited (8000 W by default).",
           "export_limit_switch_entity": "Optional: turned on while export is limited."
         }
       }
@@ -226,8 +224,7 @@
           "idle_option": "Select option that stops charging",
           "charge_power_entity": "Charge power",
           "export_limit_switch_entity": "Export power limit switch",
-          "export_limit_entity": "Export power limit",
-          "export_normal_w": "Export limit when not limiting"
+          "export_limit_entity": "Export power limit"
         },
         "data_description": {
           "charge_option": "Only for a select.",
@@ -235,7 +232,6 @@
           "charge_power_entity": "Optional: a number in W.",
           "max_discharge_entity": "A number in W. 10 W holds the battery.",
           "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
-          "export_normal_w": "What the export limit number goes back to when export isn't limited (8000 W by default).",
           "export_limit_switch_entity": "Optional: turned on while export is limited."
         }
       }

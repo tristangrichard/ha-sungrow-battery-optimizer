@@ -56,7 +56,6 @@ CONF_IDLE_OPTION = "idle_option"
 CONF_CHARGE_POWER_ENTITY = "charge_power_entity"
 CONF_EXPORT_SWITCH_ENTITY = "export_limit_switch_entity"
 CONF_EXPORT_LIMIT_ENTITY = "export_limit_entity"
-CONF_EXPORT_NORMAL_W = "export_normal_w"
 
 LEVEL_SCALE_USABLE = "usable"  # 0% = reserve, 100% = full
 LEVEL_SCALE_ABSOLUTE = "absolute"  # 0% = empty, 100% = full
@@ -100,7 +99,6 @@ DEFAULTS = {
     CONF_FALLBACK_LOAD_KW: 1.0,
     CONF_EV_THRESHOLD_W: 10,
     CONF_EXPORT_LIMIT_BELOW: 0.02,
-    CONF_EXPORT_NORMAL_W: 8000,
     CONF_ADAPTER: ADAPTER_SUNGROW,
 }
 
@@ -118,6 +116,8 @@ OLD_HELPER_OPTIONS = (
 )
 # The rule that filled the battery by a fixed hour, dropped in config entry version 1.4.
 OLD_FULL_BY_MORNING_OPTIONS = ("full_charge_peak_ratio", "night_end_hour")
+# The limit export went back to, dropped in 1.5: the inverter's own value is read and restored.
+OLD_EXPORT_NORMAL_W = "export_normal_w"
 HISTORY_DAYS = 14
 LOAD_WINDOW_QUARTERS = 2
 

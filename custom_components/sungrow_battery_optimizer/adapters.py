@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import logging
+import math
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -22,7 +23,6 @@ from .const import (
     CONF_CHARGE_POWER_ENTITY,
     CONF_EMS_MODE_ENTITY,
     CONF_EXPORT_LIMIT_ENTITY,
-    CONF_EXPORT_NORMAL_W,
     CONF_EXPORT_SWITCH_ENTITY,
     CONF_FORCED_CMD_ENTITY,
     CONF_FORCED_POWER_ENTITY,
@@ -81,21 +81,47 @@ class Adapter:
         raise NotImplementedError
 
     def discharge_writes(self, max_w: int) -> list[Write]:
-        """Writes that set the discharge limit."""
+        """Writes that limit discharge."""
         ent = self.conf.get(CONF_MAX_DISCHARGE_ENTITY)
         return [Write(ent, max_w)] if ent else []
 
-    def export_writes(self, limited: bool) -> list[Write]:
-        """Writes that limit export to 0 W, or lift that limit."""
+    def export_writes(self) -> list[Write]:
+        """Writes that limit export to 0 W."""
         out = []
         if ent := self.conf.get(CONF_EXPORT_LIMIT_ENTITY):
-            if limited:
-                out.append(Write(ent, 0))
-            elif self.conf.get(CONF_EXPORT_NORMAL_W) is not None:
-                out.append(Write(ent, int(self.conf[CONF_EXPORT_NORMAL_W])))
+            out.append(Write(ent, 0))
         if ent := self.conf.get(CONF_EXPORT_SWITCH_ENTITY):
-            out.append(Write(ent, "on" if limited else "off"))
+            out.append(Write(ent, "on"))
         return out
+
+    def read(self, entity_id: str) -> float | str | None:
+        """What a limit entity holds now, as it is written back. None when it can't be read."""
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return None
+        if entity_id.split(".", 1)[0] in ("switch", "input_boolean"):
+            return state.state if state.state in ("on", "off") else None
+        try:
+            value = float(state.state)
+        except ValueError:
+            return None
+        if not math.isfinite(value):
+            return None
+        return int(value) if value.is_integer() else value
+
+    def settled(self, entity_id: str) -> bool:
+        """Nothing more will be sent to this entity."""
+        return self.writer.settled(entity_id)
+
+    def arrived(self, entity_id: str, value: Any) -> bool:
+        """The entity was sent ``value`` and shows it."""
+        have = self.read(entity_id)
+        return (
+            self.writer.wanted(entity_id) == value
+            and self.writer.settled(entity_id)
+            and have is not None
+            and _same(have, value)
+        )
 
     @property
     def entities(self) -> list[str]:
@@ -108,8 +134,10 @@ class Adapter:
         self.wanted = [w for w in self.wanted if w.entity_id not in ids] + writes
 
     def drop(self, entity_ids: list[str]) -> None:
-        """Stop asserting values on these entities."""
+        """Stop asserting values on these entities, and forget what was sent."""
         self.wanted = [w for w in self.wanted if w.entity_id not in entity_ids]
+        for entity_id in entity_ids:
+            self.writer.forget(entity_id)
 
     async def async_apply(self, now: int) -> list[str]:
         """Send what is wanted and not yet confirmed. Returns warnings."""
@@ -199,13 +227,11 @@ class SungrowAdapter(Adapter):
         """Battery max discharge power."""
         return [Write(self._e(CONF_MAX_DISCHARGE_ENTITY), max_w)]
 
-    def export_writes(self, limited: bool) -> list[Write]:
-        """Export power limit: 0 W and the switch on, or the normal limit (8000 W unless set)
-        and the switch off."""
-        normal = self.conf.get(CONF_EXPORT_NORMAL_W)
+    def export_writes(self) -> list[Write]:
+        """Export power limit 0 W and its switch on."""
         return [
-            Write(self._e(CONF_EXPORT_LIMIT_ENTITY), 0 if limited else int(8000 if normal is None else normal)),
-            Write(self._e(CONF_EXPORT_SWITCH_ENTITY), "on" if limited else "off"),
+            Write(self._e(CONF_EXPORT_LIMIT_ENTITY), 0),
+            Write(self._e(CONF_EXPORT_SWITCH_ENTITY), "on"),
         ]
 
     @property

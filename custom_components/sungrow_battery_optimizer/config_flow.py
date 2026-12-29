@@ -29,7 +29,6 @@ from .const import (
     CONF_EV_THRESHOLD_W,
     CONF_EXPORT_LIMIT_BELOW,
     CONF_EXPORT_LIMIT_ENTITY,
-    CONF_EXPORT_NORMAL_W,
     CONF_EXPORT_SWITCH_ENTITY,
     CONF_FALLBACK_LOAD_KW,
     CONF_HOUSE_LOAD_ENTITY,
@@ -178,7 +177,6 @@ def inverter_schema(cur: Mapping[str, Any]) -> vol.Schema:
                     vol.Required(k, default=cur.get(k, SUNGROW_DEFAULTS[k])): _entity(_domain_of(SUNGROW_DEFAULTS[k]))
                     for k in SUNGROW_DEFAULTS
                 },
-                _req(CONF_EXPORT_NORMAL_W, cur): _number(0, 1000000, 10, "W"),
             }
         )
     return vol.Schema(
@@ -189,7 +187,6 @@ def inverter_schema(cur: Mapping[str, Any]) -> vol.Schema:
             _opt(CONF_CHARGE_POWER_ENTITY, cur): _entity(["number", "input_number"]),
             _req(CONF_MAX_DISCHARGE_ENTITY, cur): _entity(["number", "input_number"]),
             _opt(CONF_EXPORT_LIMIT_ENTITY, cur): _entity(["number", "input_number"]),
-            _opt(CONF_EXPORT_NORMAL_W, cur): _number(0, 1000000, 10, "W"),
             _opt(CONF_EXPORT_SWITCH_ENTITY, cur): _entity(["switch", "input_boolean"]),
         }
     )
@@ -362,7 +359,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a planner."""
 
     VERSION = 1
-    MINOR_VERSION = 4
+    MINOR_VERSION = 5
 
     def __init__(self) -> None:
         """Start empty."""

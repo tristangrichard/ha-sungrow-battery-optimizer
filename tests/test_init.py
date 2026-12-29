@@ -235,7 +235,7 @@ async def test_charging_car_holds_the_battery(hass_tz, calls):
     set_states(hass, level=100, buy=lambda h: 4.0 if h < 6 else 1.0)
     await setup(hass)
     await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
-    assert ("number.battery_max_discharge_power", 4500) in writes(calls), "evening: the battery covers the house"
+    assert not any(e == "number.battery_max_discharge_power" for e, _ in writes(calls)), "nothing to limit"
     for c in calls.values():
         c.clear()
     hass.states.async_set("sensor.ev_power", "7000", {"unit_of_measurement": "W"})
@@ -262,7 +262,7 @@ async def test_export_limited_at_low_export_price_whatever_the_battery(hass_tz, 
     assert ("switch.export_power_limit", "off") in w and ("number.export_power_limit", 8000) in w
 
 
-async def test_export_not_limited_above_threshold_and_not_resent(hass_tz, calls):
+async def test_export_not_limited_above_threshold(hass_tz, calls):
     hass = hass_tz
     set_states(hass, sell=0.5)
     await setup(hass)
@@ -271,11 +271,7 @@ async def test_export_not_limited_above_threshold_and_not_resent(hass_tz, calls)
     await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
     assert hass.states.get("sensor.battery_current_action").attributes["export_limited"] is False
     w = writes(calls)
-    assert ("number.export_power_limit", 8000) in w and ("switch.export_power_limit", "off") in w, "sent once"
-    for c in calls.values():
-        c.clear()
-    await hass.config_entries.async_entries(DOMAIN)[0].runtime_data.async_execute()
-    assert not any(e.endswith("export_power_limit") for e, _ in writes(calls)), "confirmed values aren't re-sent"
+    assert not any(e.endswith("export_power_limit") for e, _ in w), "nothing to limit"
 
 
 async def test_master_switch_stops_everything(hass_tz, calls):
@@ -364,7 +360,7 @@ async def test_upgrade_drops_the_full_by_morning_rule(hass_tz, calls):
     )
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
-    assert entry.minor_version == 4
+    assert entry.minor_version == 5
     assert not old.keys() & entry.options.keys()
     assert entry.options["load_percentile"] == 70
 
@@ -395,7 +391,7 @@ async def test_upgrade_drops_the_links_to_helpers_and_keeps_control(hass_tz, cal
     hass_storage[key] = {"version": 1, "key": key, "data": {"control_enabled": True, "grid_charging_allowed": True}}
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == 4
+    assert entry.minor_version == 5
     assert not helpers.keys() & entry.options.keys()
     assert entry.options["load_percentile"] == 90, "only the first upgrade moves the old default"
     assert hass.states.get("switch.battery_control").state == "on", "as saved, whatever the helpers say"
@@ -568,7 +564,7 @@ async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, afte
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
     assert entry.options["load_percentile"] == after
-    assert entry.minor_version == 4
+    assert entry.minor_version == 5
 
 
 async def set_percentile(hass: HomeAssistant, value: float) -> None:

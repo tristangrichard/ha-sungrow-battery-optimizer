@@ -22,7 +22,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .adapters import Adapter, make_adapter
+from .adapters import Adapter, Write, make_adapter
 from .const import (
     CONF_BUY_PRICE_ENTITIES,
     CONF_CAPACITY_ENTITY,
@@ -64,7 +64,7 @@ from .const import (
     POWER_SIGN_CHARGING,
     STORAGE_VERSION,
 )
-from .executor import ChargeState, Decision, decide, export_limited, plan_is_fresh
+from .executor import ChargeState, ChargeThrottle, Decision, decide, export_limited, plan_is_fresh
 from .optimizer import QUARTER_MS, build_load_profile
 from .planner import DischargeSchedule, Plan, PlannerInputs, PlannerSettings, Window, lookup, make_plan, parse_window
 from .savings import Flow, InverterDraw, SavingsLedger
@@ -159,6 +159,11 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.history: list[dict[str, Any]] = []
         self._acc: dict[str, Any] | None = None
         self.charge: ChargeState | None = None
+        self.throttle = ChargeThrottle()
+        self.charge_w = 0  # what the charge gets within the main fuse, 0 while it's paused
+        # What the inverter held before its limits were changed. Kept until it holds that again.
+        self.originals: dict[str, float | str] = {}
+        self._last_read: dict[str, float] = {}
         self.snapshot = Snapshot()
         self._replan_tried: int | None = None
         self._ev_charging: bool | None = None
@@ -298,6 +303,28 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         """Solar power now (W)."""
         return max(0.0, _num(self.hass, self.conf.get(CONF_SOLAR_POWER_ENTITY)) or 0.0)
 
+    def _last_known(self, key: str) -> float | None:
+        """A power sensor's value (W), the last one read while it can't be read now."""
+        entity_id = self.conf.get(key)
+        value = _num(self.hass, entity_id)
+        if value is not None:
+            self._last_read[key] = value
+        return self._last_read.get(key)
+
+    def fuse_room_w(self) -> float | None:
+        """What the main fuse leaves for charging the battery now, None without a fuse limit.
+
+        The house load includes the car. Without any reading of it nothing is known to be free.
+        """
+        fuse = self.conf.get(CONF_MAIN_FUSE_KW)
+        ev = max(0.0, self._last_known(CONF_EV_POWER_ENTITY) or 0.0)
+        house = self._last_known(CONF_HOUSE_LOAD_ENTITY)
+        if not fuse:
+            return None
+        if house is None:
+            return 0.0
+        return float(fuse) * 1000 - max(house, ev) - self.inverter_draw.known_w + self.pv_w()
+
     def _attrs(self, ids: list[str] | None) -> list[Mapping[str, Any] | None]:
         out = []
         for eid in ids or []:
@@ -343,6 +370,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.snapshot.export_limit_allowed = bool(state.get("export_limit_allowed", True))
         self.snapshot.decisions = list(state.get("decisions", []))
         self.snapshot.grid_charging_allowed = bool(state.get("grid_charging_allowed", True))
+        self.originals = dict(state.get("originals") or {})
         if charge := state.get("charge"):
             self.charge = ChargeState(**charge)
         if isinstance(state.get("plan_log"), list):
@@ -386,6 +414,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             self._unsub_started()
             self._unsub_started = None
         await self._async_save_state()
+        # Now, not later: a delayed save would bring the file back after a removal.
+        await self._history_store.async_save({"quarters": self.history})
         if self.tracks_savings:
             await self._savings_store.async_save(self._savings_data())
         await super().async_shutdown()
@@ -408,6 +438,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 "plan_log": self.describer.log,
                 "grid_charging_allowed": self.snapshot.grid_charging_allowed,
                 "charge": self.charge.as_dict() if self.charge else None,
+                "originals": self.originals,
                 "discharge_schedule": asdict(self.discharge_schedule) if self.discharge_schedule else None,
             }
         )
@@ -648,6 +679,18 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         changed = decision.charge != self.charge
         self.charge = decision.charge
+        room_w = self.fuse_room_w()
+        if self.charge is None:
+            self.throttle.reset()
+            self.charge_w = 0
+        else:
+            self.charge_w = self.throttle.update(
+                self.charge.power_w, room_w, float(self.conf[CONF_MIN_CHARGE_W]), now_ms
+            )
+            if self.charge_w == 0:
+                decision.reason += ", paused: the main fuse leaves too little"
+            elif self.charge_w < self.charge.power_w:
+                decision.reason += f", at {self.charge_w} W to stay within the main fuse"
         self.snapshot.decision = decision
         self.snapshot.level = level
         threshold = float(self.conf[CONF_EXPORT_LIMIT_BELOW]) if self.snapshot.export_limit_allowed else None
@@ -662,21 +705,60 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         if decision.command:
             _LOGGER.info("Grid charge %s: %s", decision.command, decision.reason)
         if self.snapshot.control_enabled:
-            if decision.command in ("start", "switch") and decision.charge:
-                self.adapter.want(self.adapter.charge_writes(decision.charge.power_w))
-            elif decision.command == "stop":
+            # Asked for on every run; the writer never re-sends a confirmed value.
+            if self.charge_w:
+                self.adapter.want(self.adapter.charge_writes(self.charge_w))
+            elif self.charge or decision.command == "stop":
                 self.adapter.want(self.adapter.stop_writes())
-            self.adapter.want(self.adapter.discharge_writes(decision.max_discharge_w))
-            if threshold is not None or export_changed:
-                # Asked for on every run; the writer only sends what the
-                # inverter doesn't already show, and never re-sends a confirmed value.
-                self.adapter.want(self.adapter.export_writes(limited))
-            else:
-                self.adapter.drop([w.entity_id for w in self.adapter.export_writes(False)])
-            self.snapshot.warnings = await self.adapter.async_apply(now_ms)
+            limits = []
+            if decision.max_discharge_w < self.full_discharge_w:
+                limits += self.adapter.discharge_writes(decision.max_discharge_w)
+            if limited:
+                limits += self.adapter.export_writes()
+            await self._async_apply(now_ms, limits)
         if changed:
             await self._async_save_state()
         self.async_set_updated_data(self.snapshot)
+
+    async def _async_apply(self, now_ms: int, limits: list[Write]) -> None:
+        """Write what is wanted and these limits, and put back every limit that isn't among them.
+
+        Before an entity is limited, what it holds is read and saved, and that is what it goes
+        back to. An entity that can't be read is left alone, and so is one that is lower already.
+        """
+        known = dict(self.originals)
+        limiting = set()
+        for w in limits:
+            original = self.originals.get(w.entity_id, self.adapter.read(w.entity_id))
+            if original is None or (not isinstance(original, str) and w.value >= original):
+                continue
+            self.originals[w.entity_id] = original
+            limiting.add(w.entity_id)
+            self.adapter.want([w])
+        self.adapter.want([Write(e, value) for e, value in self.originals.items() if e not in limiting])
+        if self.originals != known:
+            await self._async_save_state()  # before the first write, so a restart can't lose them
+        self.snapshot.warnings = await self.adapter.async_apply(now_ms)
+        in_control = self.snapshot.enabled and self.snapshot.control_enabled
+        back = [
+            e
+            for e, value in self.originals.items()
+            if e not in limiting and (self.adapter.arrived(e, value) or (not in_control and self.adapter.settled(e)))
+        ]
+        if back:
+            for e in back:
+                del self.originals[e]
+            self.adapter.drop(back)
+            await self._async_save_state()
+
+    async def _async_finish_hand_back(self, now_ms: int) -> None:
+        """Out of control: send what the inverter hasn't taken over yet, then leave it alone."""
+        if not self.adapter.wanted and not self.originals:
+            return
+        await self._async_apply(now_ms, [])
+        if all(self.adapter.settled(w.entity_id) for w in self.adapter.wanted):
+            self.adapter.wanted = []
+            self.adapter.writer.forget()
 
     async def async_set_control(self, enabled: bool) -> None:
         """Turn inverter control on or off (shadow mode)."""
@@ -687,9 +769,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.adapter.writer.forget()
         self.adapter.wanted = []
         if enabled:
-            # A charge the shadow plan is in the middle of goes out now.
-            if self.charge:
-                self.adapter.want(self.adapter.charge_writes(self.charge.power_w))
             await self._async_save_state()
             await self.async_execute()
             return
@@ -698,15 +777,11 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.async_set_updated_data(self.snapshot)
 
     async def _async_hand_back(self, now_ms: int) -> None:
-        """End a charge this integration runs, lift the discharge and export limits."""
+        """End a charge this integration runs, put the inverter's own limits back."""
         self.adapter.wanted = []
         if self.charge:
             self.adapter.want(self.adapter.stop_writes())
-        self.adapter.want(self.adapter.discharge_writes(self.full_discharge_w))
-        if self.snapshot.export_limited:
-            self.adapter.want(self.adapter.export_writes(False))
-        await self.adapter.async_apply(now_ms)
-        self.adapter.wanted = []
+        await self._async_apply(now_ms, [])
 
     async def async_set_enabled(self, enabled: bool) -> None:
         """Turn the whole planner on or off. Off: no planning, no writes; the inverter is handed back."""
@@ -715,8 +790,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         now_ms = int(dt_util.utcnow().timestamp() * 1000)
         if not enabled:
             if self.snapshot.control_enabled:
+                self.adapter.writer.forget()
                 await self._async_hand_back(now_ms)
-            self.adapter.writer.forget()
             self.charge = None
             self.snapshot.enabled = False
             self.snapshot.plan = None
@@ -804,6 +879,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._sample(now_ms)
         self._track_savings(now_ms)
         await self.async_execute()
+        if not (self.snapshot.enabled and self.snapshot.control_enabled):
+            await self._async_finish_hand_back(now_ms)
         if self.tracks_savings and not self.snapshot.enabled:
             self.async_set_updated_data(self.snapshot)  # async_execute does nothing while disabled
 

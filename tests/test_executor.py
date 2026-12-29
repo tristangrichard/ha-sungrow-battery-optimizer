@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from custom_components.sungrow_battery_optimizer.executor import (
     ChargeState,
+    ChargeThrottle,
     EnsureWriter,
     decide,
     discharge_limit,
@@ -156,3 +157,17 @@ def test_gives_up_after_15_minutes_and_counts_rounding_as_arrived():
     w2 = EnsureWriter()
     w2.check("n", 4505, "0", 0, same)
     assert w2.check("n", 4505, "4500", 60_000, same)[0] is False
+
+
+def test_throttle_lowers_at_once_and_raises_after_five_minutes():
+    minute = 60_000
+    t = ChargeThrottle()
+    assert t.update(4500, None, 1000, 0) == 4500, "no fuse limit"
+    assert t.update(4500, 3250, 1000, minute) == 3200
+    assert t.update(4500, 900, 1000, 2 * minute) == 0, "paused, not raised to the lowest charge power"
+    assert t.update(4500, 9000, 1000, 3 * minute) == 0
+    assert t.update(4500, 2050, 1000, 5 * minute) == 0
+    assert t.update(4500, 9000, 1000, 8 * minute) == 2000, "the least there was"
+    assert t.update(4500, 1500, 1000, 9 * minute) == 1500
+    assert t.update(2000, 9000, 1000, 10 * minute) == 2000, "a new window starts at its own power"
+    assert t.update(2000, -500, 0, 11 * minute) == 0

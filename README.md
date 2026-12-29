@@ -14,14 +14,15 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 - **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
 - **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
 - **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
-- **Limits export when the export price is low.** While the export price is at or below a threshold you set (0.02 per kWh by default), export is limited to 0 W, so surplus solar isn't paid away at negative prices. When the price rises, the limit goes back to normal (8000 W by default). This has its own switch.
+- **Limits export when the export price is low.** While the export price is at or below a threshold you set (0.02 per kWh by default), export is limited to 0 W, so surplus solar isn't paid away at negative prices. When the price rises, the limit goes back to exactly what it was. This has its own switch.
 - **Charges as much as pays off, whenever that is.** There are no fixed charging hours. Every quarter the plan weighs all known prices against the use and solar it expects, so it fills up before a long expensive stretch, buys less when only a few hours are expensive, and waits for the afternoon when that is cheaper than the night.
 - **No-discharge window.** If your inverter refuses to discharge at certain hours (for example a discharge schedule set in iSolarCloud), the planner plans around them. It can read the inverter's own schedule from sensors and follow it when it changes, or you type in the hours.
-- **Main fuse.** The battery never charges from the grid beyond what the main fuse leaves after the car.
+- **Main fuse.** With a main fuse limit set, the battery never gets more charge power than the fuse leaves after the house and the car. That is checked every minute and whenever the car's power changes: a running charge is lowered at once, paused when there is too little left, and raised again after five minutes with more room. While the car or house reading is missing, the last one counts.
+- **Your inverter's own limits stay yours.** Before it limits discharge or export, it reads and saves what the inverter holds, and puts exactly that back afterwards, also after a restart or when you remove the integration. It writes nothing while there is nothing to limit, and leaves an entity alone while it can't be read.
 - **Planned and past decisions exposed.** The plan (every quarter, and grouped into segments) and today's decisions, with the battery level at the start and end of each, are published as sensor attributes for dashboards.
 - **Robust writes.** A value written to the inverter is re-sent until the inverter reads it back, for up to 15 minutes. A value that has been confirmed is never re-sent, so your manual changes stay.
 - **Restarts.** It plans again as soon as prices, battery and load are available after a restart. A running charge is stored and carried on.
-- **Master switch.** One switch turns the whole integration off. It then stops planning, ends any charge it started and lifts its limits.
+- **Master switch.** One switch turns the whole integration off. It then stops planning, ends any charge it started and puts the inverter's own limits back.
 
 ## What you need
 
@@ -64,7 +65,7 @@ The setup flow has five steps. Everything can be changed later under **Configure
 | Prices, solar and load | Buy price entities, sell price entities, solar forecast entities, house load, EV charger power, solar power |
 | Battery | Level sensor and its scale, stored-energy sensor, battery power sensor and its direction, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
 | Planning | Wear cost, no-discharge window, discharge window sensors (see below), main fuse, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
-| Inverter entities | The entities the adapter writes, and the normal export limit |
+| Inverter entities | The entities the adapter writes |
 
 Each step checks what you enter before moving on, during setup and under **Configure**:
 
@@ -164,15 +165,15 @@ Large attributes (the plan's steps, decisions, windows, lines) are kept out of t
 | --- | --- |
 | `sungrow_battery_optimizer.plan_now` | Plans again now and carries the plan out. |
 | `sungrow_battery_optimizer.enable_control` | Lets the planner drive the inverter. |
-| `sungrow_battery_optimizer.disable_control` | Back to shadow mode: ends a charge the planner started and lifts the discharge and export limits. |
+| `sungrow_battery_optimizer.disable_control` | Back to shadow mode: ends a charge the planner started and puts the inverter's own discharge and export limits back. |
 
 Each service takes an optional `config_entry_id`. Leave it empty to act on every planner.
 
 ## Shadow mode
 
-With **Control** off, the planner does everything except write: it plans each quarter, decides when charges would start and stop, works out the discharge limit and export limit, and logs its decisions. Run it like that next to your current automations for a few days and compare. When you turn **Control** on, a charge the shadow plan is in the middle of goes out straight away. When you turn it off, a charge it started is stopped and the discharge limit goes back to full power.
+With **Control** off, the planner does everything except write: it plans each quarter, decides when charges would start and stop, works out the discharge limit and export limit, and logs its decisions. Run it like that next to your current automations for a few days and compare. When you turn **Control** on, a charge the shadow plan is in the middle of goes out straight away. When you turn it off, a charge it started is stopped and the inverter's own discharge and export limits come back.
 
-Only let one thing drive the inverter. If your own automations also set the EMS mode, the forced charge command or the discharge and export limits, turn those off before you turn on Control.
+Only let one thing drive the inverter. If your own automations also set the EMS mode, the forced charge command or the discharge and export limits, turn those off before you turn on Control, and check that the discharge and export limits hold their normal values: those are what the planner goes back to.
 
 ## Adapters
 
@@ -186,8 +187,8 @@ The integration's dropdowns hold short codes where the YAML package's hold text.
 | --- | --- |
 | Start or change a grid charge | `select.ems_mode` → `forced` (`Forced mode`), `select.battery_forced_charge_discharge` → `charge` (`Forced charge`), `number.battery_forced_charge_discharge_power` → W |
 | Stop | `select.battery_forced_charge_discharge` → `stop` (`Stop (default)`), `select.ems_mode` → `self_consumption` (`Self-consumption mode (default)`), forced power → 0 |
-| Discharge limit | `number.battery_max_discharge_power` → W (10 W holds the battery) |
-| Export limit | `number.export_power_limit` → 0 and `switch.export_power_limit` on; lifted by setting the number back to the normal limit (8000 W by default) and turning the switch off |
+| Discharge limit | `number.battery_max_discharge_power` → W (10 W holds the battery); then back to what it was |
+| Export limit | `number.export_power_limit` → 0 and `switch.export_power_limit` on; then both back to what they were |
 
 ### Generic
 
@@ -196,7 +197,7 @@ Pick these entities yourself:
 - a **forced charge** switch or input boolean (on/off), or a select (with the option that charges and the option that stops);
 - an optional **charge power** number in W;
 - a **max discharge power** number in W;
-- optionally, an **export power limit** number in W (set to 0, then back to the value you give) and/or an export limit switch.
+- optionally, an **export power limit** number in W (set to 0, then back to what it was) and/or an export limit switch.
 
 ## How the plan works
 

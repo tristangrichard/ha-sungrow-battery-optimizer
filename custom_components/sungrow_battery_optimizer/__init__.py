@@ -11,21 +11,26 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
-from homeassistant.util import slugify
+from homeassistant.util import dt as dt_util, slugify
 import voluptuous as vol
 
+from .adapters import Write, make_adapter
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
     CONF_LOAD_PERCENTILE,
+    CONF_MAX_DISCHARGE_KW,
     DEFAULTS,
     DOMAIN,
+    OLD_EXPORT_NORMAL_W,
     OLD_FULL_BY_MORNING_OPTIONS,
     OLD_HELPER_OPTIONS,
     OLD_LOAD_PERCENTILE,
     SERVICE_DISABLE_CONTROL,
     SERVICE_ENABLE_CONTROL,
     SERVICE_PLAN_NOW,
+    STORAGE_VERSION,
 )
 from .coordinator import PlannerCoordinator
 
@@ -79,6 +84,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     that was too low, and with the drain right it would hold back far too much energy.
     1.3 drops the links to the user's own helpers: the planner has its own entities for all of them.
     1.4 drops the full-by-morning rule's settings: prices and expected use decide when to charge.
+    1.5 drops the export limit to go back to: the inverter's own limits are read and restored.
     """
     if entry.version > 1:
         return False
@@ -100,7 +106,36 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 options={k: v for k, v in entry.options.items() if k not in dropped},
                 minor_version=version,
             )
+    if entry.minor_version < 5:
+        await _async_keep_old_limits(hass, entry)
+        hass.config_entries.async_update_entry(
+            entry,
+            data={k: v for k, v in entry.data.items() if k != OLD_EXPORT_NORMAL_W},
+            options={k: v for k, v in entry.options.items() if k != OLD_EXPORT_NORMAL_W},
+            minor_version=5,
+        )
     return True
+
+
+async def _async_keep_old_limits(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """In control during the upgrade: the inverter may hold a limit the old version set.
+
+    What it held before that was never saved, so it goes back to what the old version would set.
+    """
+    store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.state")
+    state = await store.async_load() or {}
+    if not state.get("control_enabled") or not state.get("enabled", True) or "originals" in state:
+        return
+    conf = {**DEFAULTS, **entry.data, **entry.options}
+    adapter = make_adapter(hass, conf)
+    originals: dict[str, float | str] = {
+        w.entity_id: round(float(conf[CONF_MAX_DISCHARGE_KW]) * 1000) for w in adapter.discharge_writes(0)
+    }
+    if state.get("export_limited"):
+        normal = conf.get(OLD_EXPORT_NORMAL_W)
+        for w in adapter.export_writes():
+            originals[w.entity_id] = "off" if w.value == "on" else int(8000 if normal is None else normal)
+    await store.async_save({**state, "originals": originals})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PlannerConfigEntry) -> bool:
@@ -145,22 +180,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: PlannerConfigEntry) -> 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Removed while in control: end a charge it started and lift the discharge limit."""
-    from homeassistant.helpers.storage import Store
-    from homeassistant.util import dt as dt_util
-
-    from .adapters import make_adapter
-    from .const import CONF_MAX_DISCHARGE_KW, STORAGE_VERSION
-
-    state_store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.state")
-    history_store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history")
-    state = await state_store.async_load() or {}
-    if state.get("control_enabled"):
-        conf = {**DEFAULTS, **entry.data, **entry.options}
-        adapter = make_adapter(hass, conf)
-        if state.get("charge"):
-            adapter.want(adapter.stop_writes())
-        adapter.want(adapter.discharge_writes(round(float(conf[CONF_MAX_DISCHARGE_KW]) * 1000)))
-        await adapter.async_apply(int(dt_util.utcnow().timestamp() * 1000))
-    await state_store.async_remove()
-    await history_store.async_remove()
+    """Removed: end a charge it started, put the inverter's own limits back, and delete its files."""
+    stores: dict[str, Store[dict[str, Any]]] = {
+        name: Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.{name}")
+        for name in ("state", "history", "savings")
+    }
+    state = await stores["state"].async_load() or {}
+    adapter = make_adapter(hass, {**DEFAULTS, **entry.data, **entry.options})
+    if state.get("control_enabled") and state.get("charge"):
+        adapter.want(adapter.stop_writes())
+    adapter.want([Write(entity_id, value) for entity_id, value in (state.get("originals") or {}).items()])
+    await adapter.async_apply(int(dt_util.utcnow().timestamp() * 1000))
+    for store in stores.values():
+        await store.async_remove()
