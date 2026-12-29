@@ -53,7 +53,7 @@ class Quarter:
 
 # Gentle charging: what a kWh from the grid at full power counts extra while planning, as a share of
 # the average price, so it works in any currency. In proportion to the power, and no lower than at a
-# third of full power: slower than that spares the battery little and wastes more in the inverter.
+# third of full power unless set: slower spares the battery little and wastes more in the inverter.
 GENTLE_SHARE = 0.02
 GENTLE_FLOOR = 1 / 3
 
@@ -85,6 +85,7 @@ class Options:
     allow_battery_export: bool = False  # the battery only covers the house, it never sells
     terminal_value_per_kwh: float | None = None  # None = estimate it
     gentle_charging: bool = False  # charge slower from the grid where that costs little
+    gentle_floor: float = GENTLE_FLOOR  # share of full power below which slower brings nothing
 
 
 @dataclass
@@ -301,7 +302,7 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
             total = c[0] + later + abs(target - natural) * 1e-6
             if gentle and c[3] > 0:
                 # Only steers the choice: the plan's cost stays what is paid.
-                total += c[3] * gentle * max(c[3] / full_kwh, GENTLE_FLOOR)
+                total += c[3] * gentle * max(c[3] / full_kwh, opts.gentle_floor)
             if total < best:
                 best, end = total, target
         return best, end

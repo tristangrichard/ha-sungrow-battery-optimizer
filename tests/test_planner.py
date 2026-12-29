@@ -186,6 +186,29 @@ def test_a_gentle_window_reaches_its_target_at_its_one_power():
         assert abs(level - w.target_level) < 1.5
 
 
+def test_gentle_charging_stays_at_or_above_its_minimum_power():
+    now = local_ms(2026, 11, 28, 0, 0)
+    buy = prices(now, lambda h: 1.0 + 0.005 * h if h < 6 else 4.0, hours=22)
+
+    def plan(**kw):
+        return make_plan(inputs(now, buy, soc_kwh=1.0), replace(GENTLE, **kw), TZ)
+
+    for low in (1000, 1500, 3000, 4500):
+        p = plan(gentle_min_w=low)
+        assert p.charges[-1].target_level == 100, low
+        assert all(low <= w.power_w <= 4500 for w in p.charges), low
+    assert plan(gentle_min_w=1500).charges == plan().charges, "a third of full power by default"
+    off = [make_plan(inputs(now, buy, soc_kwh=1.0), replace(SETTINGS, gentle_min_w=w), TZ) for w in (None, 4500)]
+    assert off[0].charges == off[1].charges, "it does nothing with gentle charging off"
+
+
+def test_gentle_minimum_stays_within_the_charge_power_limits():
+    assert GENTLE.gentle_power_w == 1500
+    assert replace(GENTLE, max_charge_kw=5.0).gentle_power_w == 1700, "to the slider's step"
+    assert replace(GENTLE, min_charge_w=2000).gentle_power_w == 2000
+    assert replace(GENTLE, gentle_min_w=4000, max_charge_kw=3.0).gentle_power_w == 3000
+
+
 def test_gentle_charging_works_in_any_currency():
     now = local_ms(2026, 11, 28, 0, 0)
     settings = replace(GENTLE, wear_cost_per_kwh=0)

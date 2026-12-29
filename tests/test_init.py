@@ -35,6 +35,7 @@ from custom_components.sungrow_battery_optimizer.const import (
 NOW = datetime(2026, 12, 10, 1, 0, tzinfo=dt_util.UTC)  # 02:00 in Copenhagen
 
 NUMBER = "number.battery_house_load_percentile"
+GENTLE_MIN = "number.battery_gentle_charging_minimum_power"
 
 
 def _prices(start: datetime, fn, hours: int = 24) -> list[dict]:
@@ -376,6 +377,39 @@ async def test_gentle_charging_is_off_until_turned_on_and_remembered(hass_tz, ca
     assert entry.runtime_data.settings.gentle_charging is False
 
 
+async def test_gentle_minimum_power_slider(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass, level=10, buy=lambda h: 1.0 + 0.005 * h if h < 5 else 4.0)
+    entry = await setup(hass)
+    coordinator = entry.runtime_data
+    await coordinator.async_set_control(True)
+    slider = hass.states.get(GENTLE_MIN)
+    assert float(slider.state) == 1500, "a third of the maximum"
+    assert (slider.attributes["min"], slider.attributes["max"], slider.attributes["step"]) == (1000, 4500, 100)
+
+    def sent() -> list[tuple]:
+        return [w for w in writes(calls) if w[0] != GENTLE_MIN]
+
+    before, earlier = coordinator.snapshot.plan, sent()
+    await set_number(hass, GENTLE_MIN, 2000)
+    assert float(hass.states.get(GENTLE_MIN).state) == 2000
+    assert coordinator.snapshot.plan is before, "gentle charging is off: nothing to plan again"
+    assert sent() == earlier
+
+    power = "number.battery_forced_charge_discharge_power"
+    await coordinator.async_set_gentle_charging(True)
+    await hass.async_block_till_done()
+    slow = [v for e, v in writes(calls) if e == power][-1]
+    assert 2000 <= slow < 3500
+    await set_number(hass, GENTLE_MIN, 3500)
+    assert [v for e, v in writes(calls) if e == power][-1] >= 3500, "the running charge speeds up at once"
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(GENTLE_MIN).state) == 3500, "kept over a restart"
+    assert entry.runtime_data.settings.gentle_power_w == 3500
+
+
 async def test_upgrade_drops_the_full_by_morning_rule(hass_tz, calls):
     set_states(hass_tz)
     old = {"full_charge_peak_ratio": 2.0, "night_end_hour": 6}
@@ -591,9 +625,13 @@ async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, afte
     assert entry.minor_version == 7
 
 
-async def set_percentile(hass: HomeAssistant, value: float) -> None:
-    await hass.services.async_call("number", "set_value", {"entity_id": NUMBER, "value": value}, blocking=True)
+async def set_number(hass: HomeAssistant, entity_id: str, value: float) -> None:
+    await hass.services.async_call("number", "set_value", {"entity_id": entity_id, "value": value}, blocking=True)
     await hass.async_block_till_done()
+
+
+async def set_percentile(hass: HomeAssistant, value: float) -> None:
+    await set_number(hass, NUMBER, value)
 
 
 async def test_load_percentile_slider_plans_without_a_reload(hass_tz, calls, freezer):

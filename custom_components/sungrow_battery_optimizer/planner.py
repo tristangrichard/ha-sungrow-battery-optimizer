@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from .optimizer import (
+    GENTLE_FLOOR,
     QUARTER_MS,
     Battery,
     Options,
@@ -84,6 +85,14 @@ class PlannerSettings:
     main_fuse_kw: float | None = None
     ev_threshold_w: float = 10.0
     gentle_charging: bool = False
+    gentle_min_w: float | None = None  # None = a third of the maximum charge power
+
+    @property
+    def gentle_power_w(self) -> float:
+        """Gentle charging goes no slower than this, always within the charge power limits."""
+        full = self.max_charge_kw * 1000
+        wanted = round(full * GENTLE_FLOOR, -2) if self.gentle_min_w is None else self.gentle_min_w
+        return min(full, max(self.min_charge_w, wanted))
 
     @property
     def reserve_kwh(self) -> float:
@@ -264,6 +273,10 @@ def plan_from_quarters(
     """Optimise and derive the commands. None when there's no feasible plan."""
     quarter_start = now // QUARTER_MS * QUARTER_MS
     opts = Options(wear_cost_per_kwh=wear, gentle_charging=settings.gentle_charging)
+    lowest_w = settings.min_charge_w
+    if settings.gentle_charging:
+        lowest_w = settings.gentle_power_w
+        opts.gentle_floor = lowest_w / (settings.max_charge_kw * 1000)
     result = optimise_battery(quarters, battery, opts)
     if not result.feasible:
         return None
@@ -310,7 +323,7 @@ def plan_from_quarters(
                     ),
                 ),
                 power_w=max(
-                    round(settings.min_charge_w),
+                    round(lowest_w),
                     min(round(settings.max_charge_kw * 1000), math.floor(quarter_kwh / 0.25 * 1000 + 0.5)),
                 ),
                 max_price=max(s.buy for s in g.steps),

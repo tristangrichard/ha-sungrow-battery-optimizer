@@ -135,6 +135,7 @@ class Snapshot:
     summary: tuple[str, dict[str, Any]] | None = None
     grid_charging_allowed: bool = True
     gentle_charging: bool = False
+    gentle_min_w: float | None = None  # None = the default
     level: float | None = None
     last_error: str | None = None
     solar_source: str | None = None
@@ -217,6 +218,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             main_fuse_kw=float(fuse) if fuse else None,
             ev_threshold_w=float(c[CONF_EV_THRESHOLD_W]),
             gentle_charging=self.snapshot.gentle_charging,
+            gentle_min_w=self.snapshot.gentle_min_w,
         )
 
     def wear_cost_per_kwh(self) -> float:
@@ -431,6 +433,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.snapshot.decisions = list(state.get("decisions", []))
         self.snapshot.grid_charging_allowed = bool(state.get("grid_charging_allowed", True))
         self.snapshot.gentle_charging = bool(state.get("gentle_charging", False))
+        self.snapshot.gentle_min_w = state.get("gentle_min_w")
         self.summer.load(state.get("summer_limit"))
         if not self.can_limit_level:
             self.summer.on = False
@@ -503,6 +506,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 "plan_log": self.describer.log,
                 "grid_charging_allowed": self.snapshot.grid_charging_allowed,
                 "gentle_charging": self.snapshot.gentle_charging,
+                "gentle_min_w": self.snapshot.gentle_min_w,
                 "summer_limit": self.summer.as_dict(),
                 "charge": self.charge.as_dict() if self.charge else None,
                 "originals": self.originals,
@@ -948,6 +952,19 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         """Charge from the grid at lower power where that costs little, or always at full power."""
         self.snapshot.gentle_charging = gentle
         await self._async_save_state()
+        await self._async_replan_charge()
+
+    async def async_set_gentle_min(self, power_w: float) -> None:
+        """Change how slow gentle charging may go. Without gentle charging it only keeps the value."""
+        self.snapshot.gentle_min_w = power_w
+        await self._async_save_state()
+        if self.snapshot.gentle_charging:
+            await self._async_replan_charge()
+        else:
+            self.async_update_listeners()
+
+    async def _async_replan_charge(self) -> None:
+        """Plan again after a change to gentle charging, and give a running charge its new power."""
         plan = await self.async_plan("gentle charging")
         window = window_now(plan, int(dt_util.utcnow().timestamp() * 1000))
         if self.charge and window:

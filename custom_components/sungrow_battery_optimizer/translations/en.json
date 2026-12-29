@@ -290,6 +290,9 @@
     "number": {
       "load_percentile": {
         "name": "House load percentile"
+      },
+      "gentle_min_power": {
+        "name": "Gentle charging minimum power"
       }
     },
     "sensor": {
