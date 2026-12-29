@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er, selector as sel
+from homeassistant.helpers import selector as sel
 import voluptuous as vol
 
 from .const import (
@@ -62,10 +62,10 @@ from .const import (
     POWER_SIGN_DISCHARGING,
     SUNGROW_DEFAULTS,
 )
+from .discovery import find_battery, find_controls, find_sources, find_windows
 from .planner import parse_window
 from .sources import merge_prices
 
-SUNGROW_MODBUS = "sungrow_modbus"  # the Sungrow Modbus integration's domain
 PRICE_DOMAINS = ["sensor", "binary_sensor"]
 
 
@@ -193,31 +193,11 @@ def inverter_schema(cur: Mapping[str, Any]) -> vol.Schema:
 
 
 def _found_windows(hass: HomeAssistant, cur: Mapping[str, Any]) -> dict[str, Any]:
-    """The Sungrow Modbus integration's discharge schedule, to fill in the form.
+    """The inverter's discharge schedule, to fill in the form.
 
-    Only until the page has been saved once with them, so fields that were emptied stay empty, and
-    only when there is a single inverter to pick from.
+    Only until the page has been saved once with it, so fields that were emptied stay empty.
     """
-    if CONF_DISCHARGE_WINDOWS in cur or cur.get(CONF_ADAPTER, ADAPTER_SUNGROW) != ADAPTER_SUNGROW:
-        return {}
-    found: dict[str, dict[str, str]] = {}
-    for e in er.async_get(hass).entities.values():
-        if e.platform == SUNGROW_MODBUS and e.disabled_by is None and e.device_id and e.translation_key:
-            found.setdefault(e.device_id, {})[f"{e.domain}.{e.translation_key}"] = e.entity_id
-    inverters = [d for d in found.values() if "sensor.weekday_discharge_window_1" in d]
-    if len(inverters) != 1:
-        return {}
-
-    def windows(day: str) -> list[str]:
-        return [e for n in (1, 2) if (e := inverters[0].get(f"sensor.{day}_discharge_window_{n}"))]
-
-    return _clean(
-        {
-            CONF_DISCHARGE_WINDOWS: windows("weekday"),
-            CONF_WEEKEND_WINDOWS: windows("weekend"),
-            CONF_WEEKEND_SCHEDULE: inverters[0].get("binary_sensor.weekend_discharge"),
-        }
-    )
+    return {} if CONF_DISCHARGE_WINDOWS in cur else find_windows(hass, cur.get(CONF_ADAPTER, ADAPTER_SUNGROW))
 
 
 def _planning_form(hass: HomeAssistant, cur: Mapping[str, Any], user_input: dict[str, Any] | None) -> vol.Schema:
@@ -356,7 +336,7 @@ def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Set up a planner."""
+    """Set up a planner. Fills in what it finds; under Configure, an empty field stays empty."""
 
     VERSION = 1
     MINOR_VERSION = 5
@@ -391,7 +371,9 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.data.update(_clean(user_input))
                 return await self.async_step_battery()
         return self.async_show_form(
-            step_id="sources", data_schema=sources_schema(user_input or self.data), errors=errors
+            step_id="sources",
+            data_schema=sources_schema(user_input or {**find_sources(self.hass, self.data[CONF_ADAPTER]), **self.data}),
+            errors=errors,
         )
 
     async def async_step_battery(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -403,7 +385,9 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.data.update(_clean(user_input))
                 return await self.async_step_planning()
         return self.async_show_form(
-            step_id="battery", data_schema=battery_schema(user_input or self.data), errors=errors
+            step_id="battery",
+            data_schema=battery_schema(user_input or {**find_battery(self.hass, self.data[CONF_ADAPTER]), **self.data}),
+            errors=errors,
         )
 
     async def async_step_planning(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -427,6 +411,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_inverter(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The inverter's entities."""
         errors: dict[str, str] = {}
+        found = find_controls(self.hass, self.data[CONF_ADAPTER])
         if user_input is not None:
             errors = _check_inverter(self.hass, user_input)
             if not errors:
@@ -434,7 +419,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
                 name = self.data.pop(CONF_NAME)
                 return self.async_create_entry(title=name, data={}, options=self.data)
         return self.async_show_form(
-            step_id="inverter", data_schema=inverter_schema({**self.data, **(user_input or {})}), errors=errors
+            step_id="inverter", data_schema=inverter_schema({**found, **self.data, **(user_input or {})}), errors=errors
         )
 
     @staticmethod

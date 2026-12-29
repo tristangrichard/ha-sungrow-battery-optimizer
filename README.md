@@ -67,6 +67,19 @@ The setup flow has five steps. Everything can be changed later under **Configure
 | Planning | Wear cost, no-discharge window, discharge window sensors (see below), main fuse, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
 | Inverter entities | The entities the adapter writes |
 
+### What setup fills in for you
+
+Setup looks for entities that fit and fills them in. Check them before you save. Where several fit and nothing tells them apart, the field is left empty for you.
+
+| Setting | Where it looks |
+| --- | --- |
+| Inverter entities, battery sensors, house load and solar power | The Sungrow Modbus integration, also if you renamed the entities, or the YAML package's entity IDs. With two inverters, you pick the sensors, and the inverter entities show the standard IDs. |
+| House load and solar power from elsewhere | The only power sensor with a name like `house_consumption`, `home_load`, `load_power`, `pv_power` or `solar_production` |
+| Solar forecast | Helios, Solcast, or another sensor with a forecast in a supported format. One with p10 values comes first. Forecasts for several roofs are not added up, so pick those yourself. |
+| Prices | Strømligning's price including VAT and tariffs, or another sensor in a currency per kWh that lists today's prices per quarter or hour, such as Nord Pool. A name with `export`, `sell` or `production` counts as a sell price. |
+
+The EV charger is never filled in: with the wrong sensor, the battery could end up feeding the car. Setup says nothing about whether a price includes tariffs and taxes, so check that for prices from Nord Pool and the like. Under **Configure**, only the discharge window sensors are filled in, so fields you left empty stay empty.
+
 Each step checks what you enter before moving on, during setup and under **Configure**:
 
 - Numbers must be in their range (a capacity of 0 or below is refused, for example).

@@ -11,6 +11,7 @@
       },
       "sources": {
         "title": "Prices, solar and load",
+        "description": "Entities that fit are filled in. Check them, above all that the buy price includes tariffs and taxes.",
         "data": {
           "buy_price_entities": "Buy price entities",
           "sell_price_entities": "Sell (export) price entities",
@@ -30,6 +31,7 @@
       },
       "battery": {
         "title": "Battery",
+        "description": "Sungrow sensors are filled in where they are found. Check them and the power limits.",
         "data": {
           "battery_level_entity": "Battery level",
           "battery_level_scale": "Battery level scale",
