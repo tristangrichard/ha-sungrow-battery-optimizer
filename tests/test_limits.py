@@ -213,9 +213,10 @@ def powers(calls) -> list[int]:
     return [v for e, v in writes(calls) if e == POWER]
 
 
-def ev(hass: HomeAssistant, watts: float) -> None:
-    """The car charges; the house load includes it."""
+async def ev(hass: HomeAssistant, watts: float) -> None:
+    """The car charges; the house load includes it, and shows it a moment later."""
     hass.states.async_set("sensor.ev_power", str(watts), {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
     hass.states.async_set("sensor.load_power", str(800 + watts), {"unit_of_measurement": "W"})
 
 
@@ -230,15 +231,15 @@ async def test_a_running_charge_makes_room_for_the_car(hass_tz, calls, freezer):
     set_states(hass, buy=one_cheap_hour)
     await controlled(hass, calls, main_fuse_kw=11)
     assert powers(calls)[-1] > 4000
-    ev(hass, 7000)
+    await ev(hass, 7000)
     await hass.async_block_till_done()
     assert powers(calls)[-1] == 3200
-    ev(hass, 9500)  # 700 W left: less than the lowest charge power
+    await ev(hass, 9500)  # 700 W left: less than the lowest charge power
     await hass.async_block_till_done()
     assert (CMD, "Stop (default)") in writes(calls)
     assert powers(calls)[-1] == 0
     clear(calls)
-    ev(hass, 0)
+    await ev(hass, 0)
     await hass.async_block_till_done()
     assert (CMD, "Forced charge") not in writes(calls), "not back up at once"
     await run_minutes(hass, freezer, 6)
@@ -250,7 +251,7 @@ async def test_missing_readings_count_as_last_seen(hass_tz, calls, freezer):
     hass = hass_tz
     set_states(hass, buy=one_cheap_hour)
     await controlled(hass, calls, main_fuse_kw=11)
-    ev(hass, 7000)
+    await ev(hass, 7000)
     await hass.async_block_till_done()
     clear(calls)
     hass.states.async_set("sensor.ev_power", "unavailable")
@@ -271,7 +272,7 @@ async def test_a_restart_lowers_a_running_charge(hass_tz, calls):
     set_states(hass, buy=one_cheap_hour)
     entry = await controlled(hass, calls, main_fuse_kw=11)
     await hass.config_entries.async_unload(entry.entry_id)
-    ev(hass, 7000)
+    await ev(hass, 7000)
     clear(calls)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

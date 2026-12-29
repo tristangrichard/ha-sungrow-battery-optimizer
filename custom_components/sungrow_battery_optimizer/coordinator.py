@@ -394,6 +394,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             for e in (
                 self.conf.get(CONF_LEVEL_ENTITY),
                 self.conf.get(CONF_EV_POWER_ENTITY),
+                self.conf.get(CONF_HOUSE_LOAD_ENTITY) if self.conf.get(CONF_MAIN_FUSE_KW) else None,
                 *self.window_entities,
             )
             if e
@@ -948,6 +949,12 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         if entity_id in self.window_entities:
             if self.update_schedule():
                 self.hass.async_create_task(self._async_new_schedule())
+            return
+        if entity_id == self.conf.get(CONF_HOUSE_LOAD_ENTITY):
+            # It changes all the time: only act when a running charge no longer fits the main fuse.
+            room_w = self.fuse_room_w()
+            if self.charge_w and room_w is not None and room_w < self.charge_w:
+                self.hass.async_create_task(self.async_execute())
             return
         if entity_id == self.conf.get(CONF_EV_POWER_ENTITY):
             charging = self.ev_charging()
