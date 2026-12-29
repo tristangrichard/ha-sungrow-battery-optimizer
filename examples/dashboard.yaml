@@ -48,11 +48,6 @@ sections:
         name: Next grid charge
         grid_options:
           columns: 6
-      - type: tile
-        entity: sensor.battery_optimizer_target_level
-        name: Charge target
-        grid_options:
-          columns: 6
   - type: grid
     cards:
       - type: heading

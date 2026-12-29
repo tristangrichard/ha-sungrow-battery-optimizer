@@ -136,8 +136,8 @@ async def test_plans_in_shadow_mode_without_writing(hass_tz, calls):
     assert hass.states.get("switch.battery_enabled").state == "on"
     action = hass.states.get("sensor.battery_current_action")
     assert action.state == "charge", action.attributes
-    assert int(hass.states.get("sensor.battery_target_level").state) > 30, "the first night window's target"
     nxt = hass.states.get("sensor.battery_next_charge_window")
+    assert nxt.attributes["target_level"] > 30, "the first night window's target"
     assert nxt.attributes["windows"]
     plan = hass.states.get("sensor.battery_plan")
     assert plan.attributes["steps"]
@@ -611,6 +611,24 @@ async def test_renames_the_old_fixed_plan_sensor_ids(hass_tz, calls):
     assert hass.states.get("sensor.battery_grid_charge_plan_2") is None
     assert hass.states.get("sensor.battery_plan_summary") is None
     assert hass.states.get("sensor.my_own_plan_name") is not None, "IDs the user chose are left alone"
+
+
+async def test_removes_the_old_target_level_sensor(hass_tz, calls):
+    """Before 0.19.0 there was a target level sensor. It goes, also when the user renamed it."""
+    hass = hass_tz
+    set_states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="Battery", data={}, options=OPTIONS)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    old = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{entry.entry_id}_target_level", suggested_object_id="my_target", config_entry=entry
+    )
+    other = registry.async_get_or_create("sensor", "other", "target_level", suggested_object_id="battery_target_level")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get(old.entity_id) is None
+    assert hass.states.get(old.entity_id) is None
+    assert registry.async_get(other.entity_id) is not None, "another integration's sensor is left alone"
 
 
 @pytest.mark.parametrize(("before", "after"), [(90, 60), (75, 75)])

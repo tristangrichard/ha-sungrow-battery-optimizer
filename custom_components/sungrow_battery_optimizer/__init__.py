@@ -48,6 +48,8 @@ type PlannerConfigEntry = ConfigEntry[PlannerCoordinator]
 
 # Before 0.3.0 these two sensors had fixed entity IDs; Home Assistant added _2, _3 ... on a clash.
 OLD_PLAN_SENSOR_IDS = {"grid_charge_plan": "battery_grid_charge_plan", "plan_summary": "battery_plan_summary"}
+# Sensors that are gone. 0.19.0: the target level, which the grid charge plan has for every window.
+DROPPED_SENSORS = ("target_level",)
 
 
 def _coordinators(hass: HomeAssistant, call: ServiceCall) -> list[PlannerCoordinator]:
@@ -164,6 +166,7 @@ async def _async_keep_old_limits(hass: HomeAssistant, entry: ConfigEntry) -> Non
 async def async_setup_entry(hass: HomeAssistant, entry: PlannerConfigEntry) -> bool:
     """Set up from a config entry."""
     _rename_old_plan_sensors(hass, entry)
+    _remove_dropped_sensors(hass, entry)
     coordinator = PlannerCoordinator(hass, entry)
     await coordinator.async_setup()
     entry.runtime_data = coordinator
@@ -186,6 +189,14 @@ def _rename_old_plan_sensors(hass: HomeAssistant, entry: PlannerConfigEntry) -> 
         new = f"sensor.{slugify(entry.title)}_{key}"
         if new != entity_id and not registry.async_is_registered(new) and hass.states.get(new) is None:
             registry.async_update_entity(entity_id, new_entity_id=new)
+
+
+def _remove_dropped_sensors(hass: HomeAssistant, entry: PlannerConfigEntry) -> None:
+    """Remove sensors older versions had, so they don't stay behind as unavailable."""
+    registry = er.async_get(hass)
+    for key in DROPPED_SENSORS:
+        if entity_id := registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}"):
+            registry.async_remove(entity_id)
 
 
 async def _async_reload(hass: HomeAssistant, entry: PlannerConfigEntry) -> None:

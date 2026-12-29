@@ -307,9 +307,6 @@
           "sell": "Sell from battery"
         }
       },
-      "target_level": {
-        "name": "Target level"
-      },
       "next_charge_window": {
         "name": "Next charge window"
       },

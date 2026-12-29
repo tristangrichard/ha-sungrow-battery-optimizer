@@ -1,4 +1,4 @@
-"""Sensors: current action, target level, next charge window, plan, savings, discharge limit."""
+"""Sensors: current action, next charge window, plan, savings, discharge limit."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, UnitOfPower
+from homeassistant.const import UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -61,21 +61,6 @@ def _action_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
         "last_error": s.last_error,
         "warnings": s.warnings or None,
     }
-
-
-def _target(c: PlannerCoordinator, s: Snapshot) -> int | None:
-    d = s.decision
-    if d and d.charge:
-        return d.charge.target_level
-    w = next_window(s.plan, _now_ms())
-    return w.target_level if w else None
-
-
-def _target_attrs(c: PlannerCoordinator, s: Snapshot) -> dict[str, Any]:
-    plan = s.plan
-    if not plan:
-        return {}
-    return {"planned_level_end_of_quarter": js_round(plan.level_pct(plan.first.soc_end_kwh), 1)}
 
 
 def _next_start(c: PlannerCoordinator, s: Snapshot) -> datetime | None:
@@ -232,12 +217,6 @@ SENSORS = (
         options=ACTIONS,
         value=_action,
         attrs=_action_attrs,
-    ),
-    PlannerSensorDescription(
-        key="target_level",
-        native_unit_of_measurement=PERCENTAGE,
-        value=_target,
-        attrs=_target_attrs,
     ),
     PlannerSensorDescription(
         key="next_charge_window",

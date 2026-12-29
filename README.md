@@ -115,7 +115,6 @@ A changed window gives a new plan right away. While the sensors can't be read, t
 | `number.<name>_house_load_percentile` | How busy a day to plan for: 50 is a typical one, 60 the default, 100 your busiest recent one. Moving it makes a new plan right away. It is the same setting as in the options. |
 | `number.<name>_gentle_charging_minimum_power` | With gentle charging on, grid charges run at no less than this. Between the lowest grid charge power and the maximum charge power from the options; a third of the maximum by default. Moving it makes a new plan right away. Higher gives shorter, faster charges. Lower allows slower ones where prices and time make room for it. |
 | `sensor.<name>_current_action` | Self-consumption, charge from grid, hold, limited discharge, export solar or sell. The attributes give the reason, the discharge limit, whether export is limited and the battery level. |
-| `sensor.<name>_target_level` | Target of the running or next grid charge, on the reserve-relative scale. |
 | `sensor.<name>_next_charge_window` | Start of the next grid charge. The attributes give its end, target, power and maximum price, and every planned window. |
 | `sensor.<name>_plan` | When the plan was made. The attributes give every quarter (action, power, prices, battery level, solar, load) and segments. |
 | `sensor.<name>_decisions_today` | Number of decisions today. The attributes give `past` (each decision with its start, end, reason and level from/to) and `planned` (upcoming segments). |
