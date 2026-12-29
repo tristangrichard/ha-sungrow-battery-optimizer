@@ -7,7 +7,7 @@ reads it back, and never re-sent once confirmed.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import logging
 import math
@@ -28,6 +28,7 @@ from .const import (
     CONF_FORCED_POWER_ENTITY,
     CONF_IDLE_OPTION,
     CONF_MAX_DISCHARGE_ENTITY,
+    CONF_MAX_SOC_ENTITY,
     SUNGROW_CMD_CHARGE,
     SUNGROW_CMD_STOP,
     SUNGROW_DEFAULTS,
@@ -56,6 +57,13 @@ def _same(have: Any, want: Any) -> bool:
         except (TypeError, ValueError):
             return False
     return str(have) == str(want)
+
+
+def _same_percent(have: Any, want: Any) -> bool:
+    try:
+        return abs(float(have) - want) < 0.5
+    except (TypeError, ValueError):
+        return False
 
 
 class Adapter:
@@ -94,6 +102,15 @@ class Adapter:
             out.append(Write(ent, "on"))
         return out
 
+    def max_soc_writes(self, percent: int) -> list[Write]:
+        """Writes that set the highest battery level."""
+        ent = self.conf.get(CONF_MAX_SOC_ENTITY)
+        return [Write(ent, percent)] if ent else []
+
+    def same(self, entity_id: str) -> Callable[[Any, Any], bool]:
+        """How to tell whether an entity shows a value."""
+        return _same_percent if entity_id == self.conf.get(CONF_MAX_SOC_ENTITY) else _same
+
     def read(self, entity_id: str) -> float | str | None:
         """What a limit entity holds now, as it is written back. None when it can't be read."""
         state = self.hass.states.get(entity_id)
@@ -120,7 +137,7 @@ class Adapter:
             self.writer.wanted(entity_id) == value
             and self.writer.settled(entity_id)
             and have is not None
-            and _same(have, value)
+            and self.same(entity_id)(have, value)
         )
 
     @property
@@ -146,7 +163,7 @@ class Adapter:
             w = self.resolve(wanted)
             state = self.hass.states.get(w.entity_id)
             have = state.state if state else None
-            send, warning = self.writer.check(w.entity_id, w.value, have, now, _same)
+            send, warning = self.writer.check(w.entity_id, w.value, have, now, self.same(w.entity_id))
             if warning:
                 warnings.append(warning)
                 _LOGGER.warning(warning)
@@ -237,7 +254,8 @@ class SungrowAdapter(Adapter):
     @property
     def entities(self) -> list[str]:
         """Entities written."""
-        return [self._e(k) for k in SUNGROW_DEFAULTS]
+        max_soc = self.conf.get(CONF_MAX_SOC_ENTITY)
+        return [*(self._e(k) for k in SUNGROW_DEFAULTS), *([max_soc] if max_soc else [])]
 
 
 class GenericAdapter(Adapter):
@@ -279,6 +297,7 @@ class GenericAdapter(Adapter):
                     CONF_MAX_DISCHARGE_ENTITY,
                     CONF_EXPORT_LIMIT_ENTITY,
                     CONF_EXPORT_SWITCH_ENTITY,
+                    CONF_MAX_SOC_ENTITY,
                 )
             )
             if e

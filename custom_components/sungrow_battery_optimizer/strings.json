@@ -105,7 +105,8 @@
           "idle_option": "Select option that stops charging",
           "charge_power_entity": "Charge power",
           "export_limit_switch_entity": "Export power limit switch",
-          "export_limit_entity": "Export power limit"
+          "export_limit_entity": "Export power limit",
+          "max_soc_entity": "Highest battery level"
         },
         "data_description": {
           "charge_option": "Only for a select.",
@@ -113,7 +114,8 @@
           "charge_power_entity": "Optional: a number in W.",
           "max_discharge_entity": "A number in W. 10 W holds the battery.",
           "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
-          "export_limit_switch_entity": "Optional: turned on while export is limited."
+          "export_limit_switch_entity": "Optional: turned on while export is limited.",
+          "max_soc_entity": "Optional: a number in %, where 100 is a full battery (Sungrow's max SoC). Needed for the Summer limit switch."
         }
       }
     },
@@ -231,7 +233,8 @@
           "idle_option": "Select option that stops charging",
           "charge_power_entity": "Charge power",
           "export_limit_switch_entity": "Export power limit switch",
-          "export_limit_entity": "Export power limit"
+          "export_limit_entity": "Export power limit",
+          "max_soc_entity": "Highest battery level"
         },
         "data_description": {
           "charge_option": "Only for a select.",
@@ -239,7 +242,8 @@
           "charge_power_entity": "Optional: a number in W.",
           "max_discharge_entity": "A number in W. 10 W holds the battery.",
           "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
-          "export_limit_switch_entity": "Optional: turned on while export is limited."
+          "export_limit_switch_entity": "Optional: turned on while export is limited.",
+          "max_soc_entity": "Optional: a number in %, where 100 is a full battery (Sungrow's max SoC). Needed for the Summer limit switch."
         }
       }
     },
@@ -352,6 +356,9 @@
       },
       "export_limiting": {
         "name": "Export limiting at low prices"
+      },
+      "summer_limit": {
+        "name": "Summer limit"
       }
     }
   },

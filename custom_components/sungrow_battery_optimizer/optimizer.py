@@ -42,6 +42,13 @@ class Quarter:
     load_kwh: float = 0.0
     max_import_kwh: float | None = None  # grid import cap (main fuse less loads not in load_kwh)
     no_discharge: bool = False  # the inverter won't discharge the battery in this quarter
+    max_soc_kwh: float | None = None  # nothing charges the battery beyond this
+
+    def ceiling(self, soc_kwh: float, capacity_kwh: float) -> float:
+        """How full the battery can get in this quarter. One that is fuller already stays so."""
+        if self.max_soc_kwh is None:
+            return capacity_kwh
+        return min(capacity_kwh, max(self.max_soc_kwh, soc_kwh))
 
 
 # Gentle charging: what a kWh from the grid at full power counts extra while planning, as a share of
@@ -163,7 +170,7 @@ def natural_soc(soc_kwh: float, q: Quarter, battery: Battery, h: float) -> float
         return soc_kwh
     if surplus >= 0:
         into = min(surplus, battery.max_charge_kw * h) * battery.charge_efficiency
-        return min(battery.capacity_kwh, soc_kwh + into)
+        return min(q.ceiling(soc_kwh, battery.capacity_kwh), soc_kwh + into)
     out = min(-surplus, battery.max_discharge_kw * h) / battery.discharge_efficiency
     return max(battery.min_soc_kwh, soc_kwh - out)
 
@@ -251,7 +258,7 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
     def natural_end(soc: float, q: Quarter) -> float:
         return min(highest, max(min(soc, lowest), natural_soc(soc, q, battery, h)))
 
-    def targets(soc: float, natural: float) -> Iterator[float]:
+    def targets(soc: float, natural: float, ceiling: float) -> Iterator[float]:
         """Levels worth considering for the end of a quarter that starts at soc.
 
         Self-consumption and holding are exact, so a small load isn't rounded away. Only
@@ -261,6 +268,8 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
         yield soc
         first = math.floor(soc / step + 1e-6) + 1
         for j in range(max(min_level, first), min(levels, first + max_up) + 1):
+            if level_kwh[j] > ceiling + 1e-6 and j > min_level:
+                break
             if level_kwh[j] - soc >= step / 2 or j == min_level:
                 yield level_kwh[j]
         if opts.allow_battery_export:
@@ -281,7 +290,7 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
         q = quarters[t]
         natural = natural_end(soc, q)
         best, end = INF, soc
-        for target in targets(soc, natural):
+        for target in targets(soc, natural, q.ceiling(soc, highest)):
             later = value_at(after, target)
             if not math.isfinite(later):
                 continue

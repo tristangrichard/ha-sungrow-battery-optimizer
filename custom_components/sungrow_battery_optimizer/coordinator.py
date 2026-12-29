@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import partial
 import logging
 import math
@@ -43,6 +43,7 @@ from .const import (
     CONF_MAIN_FUSE_KW,
     CONF_MAX_CHARGE_KW,
     CONF_MAX_DISCHARGE_KW,
+    CONF_MAX_SOC_ENTITY,
     CONF_MIN_CHARGE_W,
     CONF_NO_DISCHARGE_FROM,
     CONF_NO_DISCHARGE_TO,
@@ -77,6 +78,7 @@ from .summary import (
     grid_charge_plan,
     plan_dict,
 )
+from .summer import FULL, SummerLimit
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -167,6 +169,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.originals: dict[str, float | str] = {}
         self._last_read: dict[str, float] = {}
         self.snapshot = Snapshot()
+        self.summer = SummerLimit(southern=hass.config.latitude < 0)
+        self._max_soc_read: float = FULL
         self._replan_tried: int | None = None
         self._ev_charging: bool | None = None
         self.discharge_schedule: DischargeSchedule | None = None  # as last read from the inverter
@@ -267,13 +271,45 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         """Measured capacity if there's a sensor, else the configured one."""
         return _num(self.hass, self.conf.get(CONF_CAPACITY_ENTITY)) or float(self.conf[CONF_CAPACITY_KWH])
 
+    @property
+    def can_limit_level(self) -> bool:
+        """There's an entity for the inverter's highest battery level."""
+        return bool(self.conf.get(CONF_MAX_SOC_ENTITY))
+
+    def max_soc(self) -> float:
+        """The highest battery level (%) the inverter holds now. The last one read while it's unavailable."""
+        if self.can_limit_level:
+            value = self.adapter.read(self.conf[CONF_MAX_SOC_ENTITY])
+            if isinstance(value, (int, float)) and 0 < value <= FULL:
+                self._max_soc_read = value
+        return self._max_soc_read
+
+    def own_max_soc(self) -> float:
+        """The highest battery level without the summer limit: what the inverter held before it."""
+        original = self.originals.get(self.conf.get(CONF_MAX_SOC_ENTITY, ""))
+        return original if isinstance(original, (int, float)) else self.max_soc()
+
+    def max_soc_plan(self) -> dict[date, float]:
+        """The highest battery level (%) today and on the days prices can be known for."""
+        today = dt_util.now().date()
+        own = self.own_max_soc()
+        days = [today + timedelta(days=i) for i in range(3)]
+        return {d: min(own, self.summer.level(d, today)) for d in days}
+
+    def _counted_from_reserve(self, level: float) -> float:
+        """The share (%) of all energy above the reserve, from a level that is 100% at the inverter's maximum."""
+        if (top := self.max_soc()) >= FULL:
+            return level
+        reserve = float(self.conf[CONF_RESERVE_PCT])
+        return level * max(0.0, top - reserve) / (100 - reserve)
+
     def usable_level(self) -> float | None:
         """Battery level on the scale charge targets use: 0% = reserve, 100% = full."""
         level = _num(self.hass, self.conf.get(CONF_LEVEL_ENTITY))
         if level is None:
             return None
         if self.conf.get(CONF_LEVEL_SCALE) == LEVEL_SCALE_USABLE:
-            return level
+            return self._counted_from_reserve(level)
         cap = self.capacity_kwh()
         reserve = cap * float(self.conf[CONF_RESERVE_PCT]) / 100
         return (level / 100 * cap - reserve) / (cap - reserve) * 100
@@ -289,7 +325,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         cap = self.capacity_kwh()
         if self.conf.get(CONF_LEVEL_SCALE) == LEVEL_SCALE_USABLE:
             reserve = cap * float(self.conf[CONF_RESERVE_PCT]) / 100
-            return reserve + level / 100 * (cap - reserve)
+            return reserve + self._counted_from_reserve(level) / 100 * (cap - reserve)
         return level / 100 * cap
 
     @property
@@ -395,6 +431,9 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.snapshot.decisions = list(state.get("decisions", []))
         self.snapshot.grid_charging_allowed = bool(state.get("grid_charging_allowed", True))
         self.snapshot.gentle_charging = bool(state.get("gentle_charging", False))
+        self.summer.load(state.get("summer_limit"))
+        if not self.can_limit_level:
+            self.summer.on = False
         self.originals = dict(state.get("originals") or {})
         if charge := state.get("charge"):
             self.charge = ChargeState(**charge)
@@ -464,6 +503,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 "plan_log": self.describer.log,
                 "grid_charging_allowed": self.snapshot.grid_charging_allowed,
                 "gentle_charging": self.snapshot.gentle_charging,
+                "summer_limit": self.summer.as_dict(),
                 "charge": self.charge.as_dict() if self.charge else None,
                 "originals": self.originals,
                 "discharge_schedule": asdict(self.discharge_schedule) if self.discharge_schedule else None,
@@ -657,6 +697,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 ev_w=self.ev_w(),
                 inverter_draw_w=self.inverter_draw.known_w,
                 capacity_kwh=self.capacity_kwh(),
+                max_soc_pct=self.max_soc_plan(),
             ),
             None,
         )
@@ -746,6 +787,9 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 limits += self.adapter.discharge_writes(decision.max_discharge_w)
             if limited:
                 limits += self.adapter.export_writes()
+            today = dt_util.now().date()
+            if (max_soc := self.summer.level(today, today)) < FULL:
+                limits += self.adapter.max_soc_writes(max_soc)
             await self._async_apply(now_ms, limits)
         if changed:
             await self._async_save_state()
@@ -913,6 +957,23 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             await self.async_execute()
         self.async_set_updated_data(self.snapshot)
 
+    async def async_set_summer_limit(self, on: bool) -> None:
+        """Lower the highest battery level in the sunny months, or not."""
+        self.summer.turn(on, dt_util.now().date())
+        await self._async_save_state()
+        await self.async_plan("summer limit")
+        self.async_set_updated_data(self.snapshot)
+
+    async def _async_track_full(self) -> None:
+        """Every minute: note when the battery has been full long enough to balance its cells."""
+        if not self.can_limit_level:
+            return
+        own = self.own_max_soc()
+        stored = self.stored_kwh()
+        full = stored is not None and self.max_soc() > own - 0.5 and stored / self.capacity_kwh() * 100 >= own - 1
+        if self.summer.sample(dt_util.now().date(), full):
+            await self._async_save_state()
+
     # ---- triggers -------------------------------------------------------------------------
 
     async def _quarter_tick(self, _now: datetime) -> None:
@@ -922,6 +983,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         now_ms = int(now.timestamp() * 1000)
         self._sample(now_ms)
         self._track_savings(now_ms)
+        await self._async_track_full()
         await self.async_execute()
         if not (self.snapshot.enabled and self.snapshot.control_enabled):
             await self._async_finish_hand_back(now_ms)

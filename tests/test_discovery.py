@@ -69,6 +69,7 @@ SUNGROW = {
     "select.battery_forced_charge_discharge": ("stop", None),
     "number.battery_forced_charge_discharge_power": ("0", W),
     "number.battery_max_discharge_power": ("5000", W),
+    "number.battery_max_soc": ("100", PERCENT),
     "switch.export_power_limit_mode": ("off", None),
     "number.export_power_limit": ("8000", W),
 }
@@ -104,6 +105,7 @@ async def test_finds_the_sungrow_entities_whatever_they_are_called(hass: HomeAss
         "max_discharge_entity": "number.roof_battery_max_discharge_power",
         "export_limit_switch_entity": "switch.roof_export_power_limit_mode",
         "export_limit_entity": "number.roof_export_power_limit",
+        "max_soc_entity": "number.roof_battery_max_soc",
     }
     assert find_sources(hass, "sungrow") == {
         "house_load_entity": "sensor.roof_load_power",

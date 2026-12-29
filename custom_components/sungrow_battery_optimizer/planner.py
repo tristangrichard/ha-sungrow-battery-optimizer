@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, time, tzinfo
+from datetime import date, datetime, time, tzinfo
 import math
 import re
 from typing import Any
@@ -106,6 +106,7 @@ class PlannerInputs:
     ev_w: float = 0.0
     inverter_draw_w: float = 0.0  # the inverter's own draw, on top of the house load
     capacity_kwh: float | None = None  # measured capacity, overrides the setting
+    max_soc_pct: Mapping[date, float] = field(default_factory=dict)  # highest level per local day, else 100
 
 
 @dataclass
@@ -194,6 +195,7 @@ def build_quarters(inputs: PlannerInputs, settings: PlannerSettings, tz: tzinfo)
     """Quarters from now until the last known price."""
     quarter_start = inputs.now // QUARTER_MS * QUARTER_MS
     quarters: list[Quarter] = []
+    capacity = inputs.capacity_kwh or settings.capacity_kwh
     t = quarter_start
     while True:
         buy = lookup(inputs.buy, t)
@@ -203,12 +205,14 @@ def build_quarters(inputs: PlannerInputs, settings: PlannerSettings, tz: tzinfo)
         load = (
             inputs.load_profile[quarter_of_day(t, tz)] if inputs.load_profile is not None else inputs.fallback_load_kwh
         )
+        max_pct = inputs.max_soc_pct.get(datetime.fromtimestamp(t / 1000, tz).date(), 100)
         quarters.append(
             Quarter(
                 start=t,
                 buy=buy,
                 sell=sell if sell is not None else 0.0,
                 pv_kwh=inputs.pv_kwh.get(t, 0.0),
+                max_soc_kwh=max(max_pct, settings.reserve_pct) / 100 * capacity if max_pct < 100 else None,
                 load_kwh=load,
                 no_discharge=(
                     schedule.blocks(t, tz)
@@ -285,6 +289,7 @@ def plan_from_quarters(
     def level(kwh: float) -> float:
         return (kwh - battery.min_soc_kwh) / (battery.capacity_kwh - battery.min_soc_kwh) * 100
 
+    ceilings = {q.start: q.ceiling(0, battery.capacity_kwh) for q in quarters}
     charges = []
     for g in summarise_steps([s for s in result.steps if s.start < quarter_start + DAY_MS]):
         if g.action != "charge":
@@ -296,7 +301,14 @@ def plan_from_quarters(
             ChargeWindow(
                 start=g.start,
                 end=g.end,
-                target_level=min(100, max(0, math.ceil(level(g.steps[-1].soc_end_kwh) - 1e-9))),
+                # Rounded up, but never to a level the battery can't reach.
+                target_level=max(
+                    0,
+                    min(
+                        math.ceil(level(g.steps[-1].soc_end_kwh) - 1e-9),
+                        math.floor(level(ceilings[g.steps[-1].start]) + 1e-9),
+                    ),
+                ),
                 power_w=max(
                     round(settings.min_charge_w),
                     min(round(settings.max_charge_kw * 1000), math.floor(quarter_kwh / 0.25 * 1000 + 0.5)),

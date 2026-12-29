@@ -41,6 +41,7 @@ from .const import (
     CONF_MAX_CHARGE_KW,
     CONF_MAX_DISCHARGE_ENTITY,
     CONF_MAX_DISCHARGE_KW,
+    CONF_MAX_SOC_ENTITY,
     CONF_MIN_CHARGE_W,
     CONF_NO_DISCHARGE_FROM,
     CONF_NO_DISCHARGE_TO,
@@ -179,6 +180,7 @@ def inverter_schema(cur: Mapping[str, Any]) -> vol.Schema:
                     vol.Required(k, default=cur.get(k, SUNGROW_DEFAULTS[k])): _entity(_domain_of(SUNGROW_DEFAULTS[k]))
                     for k in SUNGROW_DEFAULTS
                 },
+                _opt(CONF_MAX_SOC_ENTITY, cur): _entity("number"),
             }
         )
     return vol.Schema(
@@ -190,6 +192,7 @@ def inverter_schema(cur: Mapping[str, Any]) -> vol.Schema:
             _req(CONF_MAX_DISCHARGE_ENTITY, cur): _entity(["number", "input_number"]),
             _opt(CONF_EXPORT_LIMIT_ENTITY, cur): _entity(["number", "input_number"]),
             _opt(CONF_EXPORT_SWITCH_ENTITY, cur): _entity(["switch", "input_boolean"]),
+            _opt(CONF_MAX_SOC_ENTITY, cur): _entity(["number", "input_number"]),
         }
     )
 
@@ -221,6 +224,7 @@ INVERTER_ENTITY_KEYS = (
     CONF_MAX_DISCHARGE_ENTITY,
     CONF_EXPORT_LIMIT_ENTITY,
     CONF_EXPORT_SWITCH_ENTITY,
+    CONF_MAX_SOC_ENTITY,
 )
 
 
@@ -343,7 +347,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a planner. Fills in what it finds; under Configure, an empty field stays empty."""
 
     VERSION = 1
-    MINOR_VERSION = 6
+    MINOR_VERSION = 7
 
     def __init__(self) -> None:
         """Start empty."""

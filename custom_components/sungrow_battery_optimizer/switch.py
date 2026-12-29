@@ -8,6 +8,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import PlannerConfigEntry
 from .entity import PlannerEntity
@@ -18,15 +19,16 @@ async def async_setup_entry(
 ) -> None:
     """Add the switches."""
     c = entry.runtime_data
-    async_add_entities(
-        [
-            EnabledSwitch(c, "enabled"),
-            ControlSwitch(c, "control"),
-            GridChargingSwitch(c, "grid_charging"),
-            GentleChargingSwitch(c, "gentle_charging"),
-            ExportLimitSwitch(c, "export_limiting"),
-        ]
-    )
+    switches: list[PlannerEntity] = [
+        EnabledSwitch(c, "enabled"),
+        ControlSwitch(c, "control"),
+        GridChargingSwitch(c, "grid_charging"),
+        GentleChargingSwitch(c, "gentle_charging"),
+        ExportLimitSwitch(c, "export_limiting"),
+    ]
+    if c.can_limit_level:
+        switches.append(SummerLimitSwitch(c, "summer_limit"))
+    async_add_entities(switches)
 
 
 class ExportLimitSwitch(PlannerEntity, SwitchEntity):
@@ -120,3 +122,33 @@ class GentleChargingSwitch(PlannerEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Only look at the price."""
         await self.coordinator.async_set_gentle_charging(False)
+
+
+class SummerLimitSwitch(PlannerEntity, SwitchEntity):
+    """On: in the sunny months the battery isn't charged to 100%, except to balance its cells."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """The summer limit is on."""
+        return self.coordinator.summer.on
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The highest level for today (0% = empty), and when the battery was last full."""
+        c = self.coordinator
+        today = dt_util.now().date()
+        return {
+            "max_level": c.max_soc_plan()[today],
+            "balancing": c.summer.balancing(today, today),
+            "last_full": c.summer.last_full.isoformat() if c.summer.last_full else None,
+        }
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Limit."""
+        await self.coordinator.async_set_summer_limit(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Charge to 100% all year."""
+        await self.coordinator.async_set_summer_limit(False)

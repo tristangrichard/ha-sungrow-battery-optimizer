@@ -12,6 +12,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 - **Counts what the battery saves.** With a battery power sensor, it keeps a running total, and daily, monthly and yearly totals, of the money the battery really saved: the price of the grid power it replaced, less what the stored energy cost. It measures the battery itself, so it also counts in shadow mode.
 - **Plans from prices and production.** It reads buy and sell prices, the solar forecast (pessimistic p10 where available) and a house-load profile it learns from your own history. That profile is the average per quarter of the day over the last 14 days, scaled to how much your house uses in total: with the house load percentile at 60 (the default) each six-hour part of the day is planned a little busier than a typical one. The percentile is of those totals, so it works the same for a steady house and one with short, heavy loads.
 - **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
+- **Summer limit (optional).** Turn on `switch.<name>_summer_limit` to keep the battery from sitting full all summer: its highest level goes gradually down to 80% and back, with a full charge two to three times a month to balance the cells. Off by default.
 - **Gentle charging (optional).** Turn on `switch.<name>_gentle_charging` to spare the battery: grid charges are spread over more hours at lower power while prices are close to each other, and still run at high power when a short cheap spell makes it worth it. It costs slightly more. Off by default.
 - **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
 - **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
@@ -109,6 +110,7 @@ A changed window gives a new plan right away. While the sensors can't be read, t
 | `switch.<name>_control` | Off (default) is shadow mode. On: the planner writes to the inverter. |
 | `switch.<name>_grid_charging` | Off: no grid charges start, and a running one stops. |
 | `switch.<name>_gentle_charging` | On: grid charges run at lower power where that costs little. Off (default): the cheapest plan, usually at full power. |
+| `switch.<name>_summer_limit` | On: the highest battery level goes down to 80% in summer (see below). Off by default. The attributes show the highest level today, whether the limit is lifted to balance the cells, and when the battery was last full. Only there when the inverter's highest battery level is set under **Configure**. |
 | `switch.<name>_export_limiting_at_low_prices` | Limit export to 0 W while the export price is at or below the threshold. |
 | `number.<name>_house_load_percentile` | How busy a day to plan for: 50 is a typical one, 60 the default, 100 your busiest recent one. Moving it makes a new plan right away. It is the same setting as in the options. |
 | `sensor.<name>_current_action` | Self-consumption, charge from grid, hold, limited discharge, export solar or sell. The attributes give the reason, the discharge limit, whether export is limited and the battery level. |
@@ -212,7 +214,27 @@ Pick these entities yourself:
 - a **forced charge** switch or input boolean (on/off), or a select (with the option that charges and the option that stops);
 - an optional **charge power** number in W;
 - a **max discharge power** number in W;
+- optionally, a **highest battery level** number in % (100 = full), for the summer limit;
 - optionally, an **export power limit** number in W (set to 0, then back to what it was) and/or an export limit switch.
+
+## Summer limit
+
+A battery ages faster while it sits full, and in summer it can be full most of the day. With `switch.<name>_summer_limit` on, the highest battery level follows the season:
+
+| Period | Highest level |
+| --- | --- |
+| 1 March to 1 June | Evenly down from 100% to 80% |
+| 1 June to 1 September | 80% |
+| 1 September to 1 December | Evenly back up to 100% |
+| 1 December to 1 March | 100% |
+
+South of the equator it's six months later.
+
+**Balancing:** the battery's own electronics balance the cells when it is full. So 12 days after it was last full, the limit is lifted until the battery has been full for an hour, and for the rest of that day. That is two to three times a month. It waits for sun, or for a grid charge that pays off anyway: it never buys power just to balance.
+
+**How it works:** it writes the inverter's highest battery level (Sungrow's `number.battery_max_soc`), so solar charging stops there too, and the plan counts on the smaller battery. That needs Control on. When the limit doesn't apply, or you turn off the switch or Control, the inverter gets back the level it had. If you set a lower maximum in the inverter yourself, it's never raised above that.
+
+**The levels you see:** Sungrow's `battery_level` counts from the inverter's lowest to its highest level, so it shows 100% when the battery is at the 80% limit. `battery_level_nominal` shows 80%. Either works as the battery level sensor: pick the scale "0% = reserve" for the first and "0% = empty" for the second.
 
 ## How the plan works
 

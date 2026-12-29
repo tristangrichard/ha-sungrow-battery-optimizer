@@ -32,6 +32,7 @@ from .const import (
     CONF_LEVEL_ENTITY,
     CONF_LEVEL_SCALE,
     CONF_MAX_DISCHARGE_ENTITY,
+    CONF_MAX_SOC_ENTITY,
     CONF_POWER_ENTITY,
     CONF_POWER_SIGN,
     CONF_SELL_PRICE_ENTITIES,
@@ -69,6 +70,7 @@ SUNGROW_CONTROLS = {
     CONF_EXPORT_SWITCH_ENTITY: "switch.export_power_limit_mode",
     CONF_EXPORT_LIMIT_ENTITY: "number.export_power_limit",
 }
+SUNGROW_MAX_SOC = "number.battery_max_soc"
 
 # Power sensors of other integrations, by the end of their name.
 _PLACE = "(house|home|household|building)"
@@ -296,9 +298,18 @@ def find_windows(hass: HomeAssistant, adapter: str) -> dict[str, Any]:
     )
 
 
+def find_max_soc(hass: HomeAssistant) -> str | None:
+    """The Sungrow inverter's number for the highest battery level. Not every setup has it."""
+    if _by_key(hass, SUNGROW_MODBUS, by_device=True):
+        return _sungrow(hass).get(SUNGROW_MAX_SOC)
+    known = er.async_get(hass).async_is_registered(SUNGROW_MAX_SOC) or hass.states.get(SUNGROW_MAX_SOC)
+    return SUNGROW_MAX_SOC if known else None
+
+
 def find_controls(hass: HomeAssistant, adapter: str) -> dict[str, Any]:
     """The entities that are written: the inverter's own, else the YAML package's IDs."""
     if adapter != ADAPTER_SUNGROW:
         return {}
     inverter = _sungrow(hass)
-    return {k: inverter.get(key, SUNGROW_DEFAULTS[k]) for k, key in SUNGROW_CONTROLS.items()}
+    found = {k: inverter.get(key, SUNGROW_DEFAULTS[k]) for k, key in SUNGROW_CONTROLS.items()}
+    return {**found, **_filled({CONF_MAX_SOC_ENTITY: find_max_soc(hass)})}

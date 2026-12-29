@@ -384,7 +384,7 @@ async def test_upgrade_drops_the_full_by_morning_rule(hass_tz, calls):
     )
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
-    assert entry.minor_version == 6
+    assert entry.minor_version == 7
     assert not old.keys() & entry.options.keys()
     assert entry.options["load_percentile"] == 70
 
@@ -415,7 +415,7 @@ async def test_upgrade_drops_the_links_to_helpers_and_keeps_control(hass_tz, cal
     hass_storage[key] = {"version": 1, "key": key, "data": {"control_enabled": True, "grid_charging_allowed": True}}
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == 6
+    assert entry.minor_version == 7
     assert not helpers.keys() & entry.options.keys()
     assert entry.options["load_percentile"] == 90, "only the first upgrade moves the old default"
     assert hass.states.get("switch.battery_control").state == "on", "as saved, whatever the helpers say"
@@ -588,7 +588,7 @@ async def test_old_default_load_percentile_is_moved(hass_tz, calls, before, afte
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
     assert entry.options["load_percentile"] == after
-    assert entry.minor_version == 6
+    assert entry.minor_version == 7
 
 
 async def set_percentile(hass: HomeAssistant, value: float) -> None:
@@ -752,10 +752,119 @@ async def test_old_default_wear_cost_becomes_automatic(hass_tz, calls, before, a
     entry.add_to_hass(hass_tz)
     assert await hass_tz.config_entries.async_setup(entry.entry_id)
     await hass_tz.async_block_till_done()
-    assert entry.minor_version == 6
+    assert entry.minor_version == 7
     assert entry.options.get("wear_cost_per_kwh") == after
     coordinator = entry.runtime_data
     prices = coordinator.buy_prices().values()
     expected = 0.05 * sum(prices) / len(prices) if after is None else after
     assert coordinator.wear_cost_per_kwh() == pytest.approx(expected), "what the savings count"
     assert coordinator.snapshot.plan.wear_cost_per_kwh == pytest.approx(expected), "what the plan uses"
+
+
+MAX_SOC = "number.battery_max_soc"
+SUMMER = "switch.battery_summer_limit"
+JULY = datetime(2027, 7, 10, 10, 0, tzinfo=dt_util.UTC)
+
+
+async def summer(hass: HomeAssistant, freezer, monkeypatch, *, held: float = 100, **options) -> MockConfigEntry:
+    """July, in control, with the switch on."""
+    freezer.move_to(JULY)
+    monkeypatch.setattr("tests.test_init.NOW", JULY)
+    set_states(hass, level=50)
+    hass.states.async_set(MAX_SOC, str(held), {"unit_of_measurement": "%"})
+    entry = await setup(hass, max_soc_entity=MAX_SOC, **options)
+    await entry.runtime_data.async_set_control(True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": SUMMER}, blocking=True)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_summer_limit_writes_the_level_and_puts_it_back(hass_tz, calls, freezer, monkeypatch):
+    hass = hass_tz
+    entry = await summer(hass, freezer, monkeypatch)
+    assert [v for e, v in writes(calls) if e == MAX_SOC] == [80]
+    assert hass.states.get(SUMMER).attributes["max_level"] == 80
+    assert entry.runtime_data.originals[MAX_SOC] == 100
+    hass.states.async_set(MAX_SOC, "80")
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(SUMMER).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": SUMMER}, blocking=True)
+    await hass.async_block_till_done()
+    assert [v for e, v in writes(calls) if e == MAX_SOC][-1] == 100
+
+
+async def test_summer_limit_writes_nothing_in_shadow_mode_and_hands_back(hass_tz, calls, freezer, monkeypatch):
+    entry = await summer(hass_tz, freezer, monkeypatch)
+    hass_tz.states.async_set(MAX_SOC, "80")
+    await entry.runtime_data.async_set_control(False)
+    assert [v for e, v in writes(calls) if e == MAX_SOC][-1] == 100
+    calls["number"].clear()
+    hass_tz.states.async_set(MAX_SOC, "100")
+    await entry.runtime_data.async_plan()
+    await run_minutes(hass_tz, freezer, 2)
+    assert [v for e, v in writes(calls) if e == MAX_SOC] == []
+    assert entry.runtime_data.snapshot.plan.quarters[0].max_soc_kwh == pytest.approx(7.68), "the plan shows it"
+
+
+async def test_a_small_step_of_the_level_counts_as_a_change(hass_tz, calls, freezer, monkeypatch):
+    entry = await summer(hass_tz, freezer, monkeypatch, held=85)
+    calls["number"].clear()
+    await run_minutes(hass_tz, freezer, 2)
+    assert (MAX_SOC, 80) in writes(calls), "still 85, so it is sent again"
+    assert not entry.runtime_data.adapter.settled(MAX_SOC)
+
+
+async def test_an_own_lower_maximum_is_never_raised(hass_tz, calls, freezer, monkeypatch):
+    entry = await summer(hass_tz, freezer, monkeypatch, held=70)
+    assert [v for e, v in writes(calls) if e == MAX_SOC] == []
+    assert hass_tz.states.get(SUMMER).attributes["max_level"] == 70
+    assert entry.runtime_data.snapshot.plan.quarters[0].max_soc_kwh == pytest.approx(6.72)
+
+
+@pytest.mark.parametrize(("scale", "level"), [("usable", 100), ("absolute", 80)])
+async def test_both_battery_level_sensors_mean_the_same(hass_tz, calls, freezer, monkeypatch, scale, level):
+    """At the 80% limit battery_level shows 100 and battery_level_nominal 80."""
+    entry = await summer(hass_tz, freezer, monkeypatch, battery_level_scale=scale)
+    hass_tz.states.async_set(MAX_SOC, "80")
+    hass_tz.states.async_set("sensor.battery_level", str(level), {"unit_of_measurement": "%"})
+    c = entry.runtime_data
+    assert c.stored_kwh() == pytest.approx(7.68)
+    assert c.usable_level() == pytest.approx(70 / 90 * 100)
+
+
+async def test_lifts_the_limit_to_balance_the_cells(hass_tz, calls, freezer, monkeypatch):
+    hass = hass_tz
+    entry = await summer(hass, freezer, monkeypatch)
+    c = entry.runtime_data
+    hass.states.async_set(MAX_SOC, "80")
+    await run_minutes(hass, freezer, 2)
+    c.summer.since -= timedelta(days=12)
+    await run_minutes(hass, freezer, 1)
+    assert [v for e, v in writes(calls) if e == MAX_SOC][-1] == 100
+    assert hass.states.get(SUMMER).attributes["balancing"] is True
+    hass.states.async_set(MAX_SOC, "100")
+    hass.states.async_set("sensor.battery_level", "100", {"unit_of_measurement": "%"})
+    await run_minutes(hass, freezer, 61)
+    assert hass.states.get(SUMMER).attributes["last_full"] == "2027-07-10"
+    freezer.tick(timedelta(days=1))
+    calls["number"].clear()
+    await run_minutes(hass, freezer, 1)
+    assert (MAX_SOC, 80) in writes(calls)
+
+
+async def test_no_summer_limit_without_the_inverters_number(hass_tz, calls):
+    set_states(hass_tz)
+    await setup(hass_tz)
+    assert hass_tz.states.get(SUMMER) is None
+
+
+async def test_upgrade_fills_in_the_highest_battery_level(hass_tz, calls):
+    set_states(hass_tz)
+    hass_tz.states.async_set(MAX_SOC, "100", {"unit_of_measurement": "%"})
+    entry = MockConfigEntry(domain=DOMAIN, title="Battery", options=OPTIONS, version=1, minor_version=6)
+    entry.add_to_hass(hass_tz)
+    assert await hass_tz.config_entries.async_setup(entry.entry_id)
+    await hass_tz.async_block_till_done()
+    assert entry.options["max_soc_entity"] == MAX_SOC
+    assert hass_tz.states.get(SUMMER).state == "off"

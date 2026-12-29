@@ -18,9 +18,12 @@ import voluptuous as vol
 
 from .adapters import Write, make_adapter
 from .const import (
+    ADAPTER_SUNGROW,
     ATTR_CONFIG_ENTRY_ID,
+    CONF_ADAPTER,
     CONF_LOAD_PERCENTILE,
     CONF_MAX_DISCHARGE_KW,
+    CONF_MAX_SOC_ENTITY,
     CONF_WEAR_COST,
     DEFAULTS,
     DOMAIN,
@@ -35,6 +38,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .coordinator import PlannerCoordinator
+from .discovery import find_max_soc
 
 PLATFORMS = [Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -89,6 +93,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     1.5 drops the export limit to go back to: the inverter's own limits are read and restored.
     1.6 drops a wear cost still on its old default, one amount for every currency: it now follows
     the prices unless an amount is set.
+    1.7 fills in the inverter's number for the highest battery level, for the summer limit.
     """
     if entry.version > 1:
         return False
@@ -126,6 +131,12 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.config_entries.async_update_entry(
             entry, data=automatic(entry.data), options=automatic(entry.options), minor_version=6
         )
+    if entry.minor_version < 7:
+        options = dict(entry.options)
+        conf = {**DEFAULTS, **entry.data, **options}
+        if conf[CONF_ADAPTER] == ADAPTER_SUNGROW and (max_soc := find_max_soc(hass)):
+            options.setdefault(CONF_MAX_SOC_ENTITY, max_soc)
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=7)
     return True
 
 

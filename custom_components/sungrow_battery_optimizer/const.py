@@ -57,6 +57,7 @@ CONF_IDLE_OPTION = "idle_option"
 CONF_CHARGE_POWER_ENTITY = "charge_power_entity"
 CONF_EXPORT_SWITCH_ENTITY = "export_limit_switch_entity"
 CONF_EXPORT_LIMIT_ENTITY = "export_limit_entity"
+CONF_MAX_SOC_ENTITY = "max_soc_entity"
 
 LEVEL_SCALE_USABLE = "usable"  # 0% = reserve, 100% = full
 LEVEL_SCALE_ABSOLUTE = "absolute"  # 0% = empty, 100% = full
