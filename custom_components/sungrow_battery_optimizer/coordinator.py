@@ -65,7 +65,7 @@ from .const import (
     POWER_SIGN_CHARGING,
     STORAGE_VERSION,
 )
-from .executor import ChargeState, ChargeThrottle, Decision, decide, export_limited, plan_is_fresh
+from .executor import ChargeState, ChargeThrottle, Decision, decide, export_limited, plan_is_fresh, window_now
 from .optimizer import QUARTER_MS, build_load_profile
 from .planner import DischargeSchedule, Plan, PlannerInputs, PlannerSettings, Window, lookup, make_plan, parse_window
 from .savings import Flow, InverterDraw, SavingsLedger
@@ -132,6 +132,7 @@ class Snapshot:
     grid_plan: tuple[str, dict[str, Any]] | None = None
     summary: tuple[str, dict[str, Any]] | None = None
     grid_charging_allowed: bool = True
+    gentle_charging: bool = False
     level: float | None = None
     last_error: str | None = None
     solar_source: str | None = None
@@ -211,6 +212,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             discharge_schedule=self.discharge_schedule,
             main_fuse_kw=float(fuse) if fuse else None,
             ev_threshold_w=float(c[CONF_EV_THRESHOLD_W]),
+            gentle_charging=self.snapshot.gentle_charging,
         )
 
     @property
@@ -387,6 +389,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.snapshot.export_limit_allowed = bool(state.get("export_limit_allowed", True))
         self.snapshot.decisions = list(state.get("decisions", []))
         self.snapshot.grid_charging_allowed = bool(state.get("grid_charging_allowed", True))
+        self.snapshot.gentle_charging = bool(state.get("gentle_charging", False))
         self.originals = dict(state.get("originals") or {})
         if charge := state.get("charge"):
             self.charge = ChargeState(**charge)
@@ -455,6 +458,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 "decisions": self.snapshot.decisions,
                 "plan_log": self.describer.log,
                 "grid_charging_allowed": self.snapshot.grid_charging_allowed,
+                "gentle_charging": self.snapshot.gentle_charging,
                 "charge": self.charge.as_dict() if self.charge else None,
                 "originals": self.originals,
                 "discharge_schedule": asdict(self.discharge_schedule) if self.discharge_schedule else None,
@@ -890,6 +894,19 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.snapshot.grid_charging_allowed = allowed
         await self._async_save_state()
         await self.async_execute()
+
+    async def async_set_gentle_charging(self, gentle: bool) -> None:
+        """Charge from the grid at lower power where that costs little, or always at full power."""
+        self.snapshot.gentle_charging = gentle
+        await self._async_save_state()
+        plan = await self.async_plan("gentle charging")
+        window = window_now(plan, int(dt_util.utcnow().timestamp() * 1000))
+        if self.charge and window:
+            # A running charge keeps its power until its window ends: take the new plan's at once.
+            self.charge = ChargeState.from_window(window)
+            self.throttle.reset()
+            await self.async_execute()
+        self.async_set_updated_data(self.snapshot)
 
     # ---- triggers -------------------------------------------------------------------------
 

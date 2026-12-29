@@ -352,6 +352,30 @@ async def test_grid_charging_switch_stops_a_running_charge(hass_tz, calls):
     assert ("select.battery_forced_charge_discharge", "Stop (default)") in writes(calls)
 
 
+async def test_gentle_charging_is_off_until_turned_on_and_remembered(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass, level=10, buy=lambda h: 1.0 + 0.005 * h if h < 5 else 4.0)
+    entry = await setup(hass)
+    await entry.runtime_data.async_set_control(True)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.battery_gentle_charging").state == "off"
+    power = "number.battery_forced_charge_discharge_power"
+    fast = [v for e, v in writes(calls) if e == power][-1]
+
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.battery_gentle_charging"}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.battery_gentle_charging").state == "on"
+    planned = entry.runtime_data.snapshot.plan.charges[0].power_w
+    assert planned < 3000 < 4000 < fast
+    assert [v for e, v in writes(calls) if e == power][-1] == planned, "the running charge slows down at once"
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.battery_gentle_charging").state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.battery_gentle_charging"}, blocking=True)
+    assert entry.runtime_data.settings.gentle_charging is False
+
+
 async def test_upgrade_drops_the_full_by_morning_rule(hass_tz, calls):
     set_states(hass_tz)
     old = {"full_charge_peak_ratio": 2.0, "night_end_hour": 6}

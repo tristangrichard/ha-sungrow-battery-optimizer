@@ -82,6 +82,7 @@ class PlannerSettings:
     discharge_schedule: DischargeSchedule | None = None  # replaces the no-discharge window
     main_fuse_kw: float | None = None
     ev_threshold_w: float = 10.0
+    gentle_charging: bool = False
 
     @property
     def reserve_kwh(self) -> float:
@@ -255,7 +256,7 @@ def plan_from_quarters(
 ) -> Plan | None:
     """Optimise and derive the commands. None when there's no feasible plan."""
     quarter_start = now // QUARTER_MS * QUARTER_MS
-    opts = Options(wear_cost_per_kwh=settings.wear_cost_per_kwh)
+    opts = Options(wear_cost_per_kwh=settings.wear_cost_per_kwh, gentle_charging=settings.gentle_charging)
     result = optimise_battery(quarters, battery, opts)
     if not result.feasible:
         return None
@@ -285,7 +286,9 @@ def plan_from_quarters(
     for g in summarise_steps([s for s in result.steps if s.start < quarter_start + DAY_MS]):
         if g.action != "charge":
             continue
-        peak_kwh = max(s.grid_charge_kwh or 0 for s in g.steps)
+        kwh = [s.grid_charge_kwh or 0 for s in g.steps]
+        # A window runs at one power. The highest one is done early; the average takes the whole window.
+        quarter_kwh = sum(kwh) / len(kwh) if settings.gentle_charging else max(kwh)
         charges.append(
             ChargeWindow(
                 start=g.start,
@@ -293,7 +296,7 @@ def plan_from_quarters(
                 target_level=min(100, max(0, math.ceil(level(g.steps[-1].soc_end_kwh) - 1e-9))),
                 power_w=max(
                     round(settings.min_charge_w),
-                    min(round(settings.max_charge_kw * 1000), math.floor(peak_kwh / 0.25 * 1000 + 0.5)),
+                    min(round(settings.max_charge_kw * 1000), math.floor(quarter_kwh / 0.25 * 1000 + 0.5)),
                 ),
                 max_price=max(s.buy for s in g.steps),
             )

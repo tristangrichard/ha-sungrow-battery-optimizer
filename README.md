@@ -12,6 +12,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 - **Counts what the battery saves.** With a battery power sensor, it keeps a running total, and daily, monthly and yearly totals, of the money the battery really saved: the price of the grid power it replaced, less what the stored energy cost. It measures the battery itself, so it also counts in shadow mode.
 - **Plans from prices and production.** It reads buy and sell prices, the solar forecast (pessimistic p10 where available) and a house-load profile it learns from your own history. That profile is the average per quarter of the day over the last 14 days, scaled to how much your house uses in total: with the house load percentile at 60 (the default) each six-hour part of the day is planned a little busier than a typical one. The percentile is of those totals, so it works the same for a steady house and one with short, heavy loads.
 - **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
+- **Gentle charging (optional).** Turn on `switch.<name>_gentle_charging` to spare the battery: grid charges are spread over more hours at lower power while prices are close to each other, and still run at high power when a short cheap spell makes it worth it. It costs slightly more. Off by default.
 - **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
 - **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
 - **Limits export when the export price is low.** While the export price is at or below a threshold you set (0.02 per kWh by default), export is limited to 0 W, so surplus solar isn't paid away at negative prices. When the price rises, the limit goes back to exactly what it was. This has its own switch.
@@ -107,6 +108,7 @@ A changed window gives a new plan right away. While the sensors can't be read, t
 | `switch.<name>_enabled` | Master switch. Off: nothing is planned or written, and the inverter is handed back. |
 | `switch.<name>_control` | Off (default) is shadow mode. On: the planner writes to the inverter. |
 | `switch.<name>_grid_charging` | Off: no grid charges start, and a running one stops. |
+| `switch.<name>_gentle_charging` | On: grid charges run at lower power where that costs little. Off (default): the cheapest plan, usually at full power. |
 | `switch.<name>_export_limiting_at_low_prices` | Limit export to 0 W while the export price is at or below the threshold. |
 | `number.<name>_house_load_percentile` | How busy a day to plan for: 50 is a typical one, 60 the default, 100 your busiest recent one. Moving it makes a new plan right away. It is the same setting as in the options. |
 | `sensor.<name>_current_action` | Self-consumption, charge from grid, hold, limited discharge, export solar or sell. The attributes give the reason, the discharge limit, whether export is limited and the battery level. |
@@ -215,6 +217,8 @@ Pick these entities yourself:
 ## How the plan works
 
 Every quarter it builds one row per quarter from now until the last known price: buy and sell price, solar forecast, and the house-load estimate. For the current quarter it uses the measured house load. On top of the house load it adds the inverter's own draw, measured as what the battery gives beyond the house's use while it runs the house (the `inverter_draw_w` attribute of `sensor.<name>_plan`). That needs a battery power sensor and half an hour of discharging; until then it is 0. It then searches for the cheapest path over the battery level, within the power limits, the reserve, the no-discharge window and the main fuse. It never plans selling from the battery.
+
+With gentle charging on, a kWh from the grid counts up to 2% of the average price extra while planning, in proportion to the charge power and never less than at a third of full power. That only steers the choice: the published cost is what you pay. Each charge window then runs at its average power, so it takes the whole window.
 
 Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency.
 

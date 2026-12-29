@@ -23,6 +23,7 @@ async def async_setup_entry(
             EnabledSwitch(c, "enabled"),
             ControlSwitch(c, "control"),
             GridChargingSwitch(c, "grid_charging"),
+            GentleChargingSwitch(c, "gentle_charging"),
             ExportLimitSwitch(c, "export_limiting"),
         ]
     )
@@ -100,3 +101,22 @@ class GridChargingSwitch(PlannerEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Forbid."""
         await self.coordinator.async_set_grid_charging(False)
+
+
+class GentleChargingSwitch(PlannerEntity, SwitchEntity):
+    """On: grid charges run at lower power where that costs little. Off (default): the cheapest plan."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """Gentle charging is on."""
+        return self.coordinator.snapshot.gentle_charging
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Charge gently."""
+        await self.coordinator.async_set_gentle_charging(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Only look at the price."""
+        await self.coordinator.async_set_gentle_charging(False)

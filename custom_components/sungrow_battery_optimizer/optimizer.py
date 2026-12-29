@@ -44,6 +44,13 @@ class Quarter:
     no_discharge: bool = False  # the inverter won't discharge the battery in this quarter
 
 
+# Gentle charging: what a kWh from the grid at full power counts extra while planning, as a share of
+# the average price, so it works in any currency. In proportion to the power, and no lower than at a
+# third of full power: slower than that spares the battery little and wastes more in the inverter.
+GENTLE_SHARE = 0.02
+GENTLE_FLOOR = 1 / 3
+
+
 @dataclass
 class Battery:
     """The battery as the optimiser sees it."""
@@ -67,6 +74,7 @@ class Options:
     allow_grid_charge: bool = True
     allow_battery_export: bool = False  # the battery only covers the house, it never sells
     terminal_value_per_kwh: float | None = None  # None = estimate it
+    gentle_charging: bool = False  # charge slower from the grid where that costs little
 
 
 @dataclass
@@ -131,6 +139,12 @@ def estimate_terminal_value(quarters: Sequence[Quarter], charge_efficiency: floa
     if not prices:
         return 0.0
     return min(prices) / charge_efficiency
+
+
+def gentle_rate(quarters: Sequence[Quarter]) -> float:
+    """What gentle charging counts extra per kWh at full power."""
+    prices = [abs(q.buy) for q in quarters if math.isfinite(q.buy)]
+    return GENTLE_SHARE * sum(prices) / len(prices) if prices else 0.0
 
 
 def natural_soc(soc_kwh: float, q: Quarter, battery: Battery, h: float) -> float:
@@ -218,6 +232,8 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
         else estimate_terminal_value(quarters, battery.charge_efficiency)
     )
     level_kwh = [i * step for i in range(levels + 1)]
+    gentle = gentle_rate(quarters) if opts.gentle_charging else 0.0
+    full_kwh = battery.max_charge_kw * h
 
     max_up = math.ceil(battery.max_charge_kw * h * battery.charge_efficiency / step)
     lowest = level_kwh[min_level]
@@ -265,6 +281,9 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
                 continue
             # A tiny nudge towards self-consumption so ties don't trigger needless actions.
             total = c[0] + later + abs(target - natural) * 1e-6
+            if gentle and c[3] > 0:
+                # Only steers the choice: the plan's cost stays what is paid.
+                total += c[3] * gentle * max(c[3] / full_kwh, GENTLE_FLOOR)
             if total < best:
                 best, end = total, target
         return best, end

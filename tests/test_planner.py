@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import time
 import math
 
@@ -143,3 +144,54 @@ def test_the_schedule_replaces_the_typed_window():
     assert [q.start for q in make_plan(inputs(now, buy), same, TZ).quarters if q.no_discharge] == typed
     free = PlannerSettings(**{**SETTINGS.__dict__, "discharge_schedule": DischargeSchedule(((0, 1440),))})
     assert not any(q.no_discharge for q in make_plan(inputs(now, buy), free, TZ).quarters)
+
+
+GENTLE = replace(SETTINGS, gentle_charging=True)
+
+
+def night(now, fn):
+    """The plan's charges with gentle charging off and on, from an almost empty battery."""
+    buy = prices(now, fn, hours=22)
+    return [make_plan(inputs(now, buy, soc_kwh=1.0), s, TZ) for s in (SETTINGS, GENTLE)]
+
+
+def test_gentle_charging_spreads_a_charge_over_a_flat_night():
+    now = local_ms(2026, 11, 28, 0, 0)
+    # Slightly dearer every hour: the cheapest plan is in a hurry, the gentle one isn't.
+    fast, gentle = night(now, lambda h: 1.0 + 0.005 * h if h < 6 else 4.0)
+    assert max(w.power_w for w in fast.charges) > 4000
+    assert max(w.power_w for w in gentle.charges) < 2500
+    for plan in (fast, gentle):
+        assert plan.charges[-1].target_level == 100
+        assert plan.charges[-1].end <= local_ms(2026, 11, 28, 6, 0)
+    assert fast.result.total_cost <= gentle.result.total_cost < fast.result.total_cost + 0.25
+
+
+def test_gentle_charging_still_hurries_in_a_short_cheap_spell():
+    now = local_ms(2026, 11, 28, 0, 0)
+    fast, gentle = night(now, lambda h: 1.0 if h < 2 else 2.0 if h < 6 else 4.0)
+    first = gentle.charges[0]
+    assert first.end == local_ms(2026, 11, 28, 2, 0)
+    assert first.power_w > 4000
+    assert first.target_level == fast.charges[0].target_level
+
+
+def test_a_gentle_window_reaches_its_target_at_its_one_power():
+    now = local_ms(2026, 11, 28, 0, 0)
+    _, plan = night(now, lambda h: 1.0 + 0.02 * h if h < 6 else 4.0)
+    level = plan.level_pct(1.0)
+    for w in plan.charges:
+        hours = (w.end - w.start) / QUARTER_MS / 4
+        level += w.power_w / 1000 * hours * 0.94 / 8.64 * 100
+        assert abs(level - w.target_level) < 1.5
+
+
+def test_gentle_charging_works_in_any_currency():
+    now = local_ms(2026, 11, 28, 0, 0)
+    settings = replace(GENTLE, wear_cost_per_kwh=0)
+
+    def powers(scale):
+        buy = prices(now, lambda h: scale * (1.0 + 0.01 * h if h < 6 else 4.0), hours=22)
+        return [w.power_w for w in make_plan(inputs(now, buy, soc_kwh=1.0), settings, TZ).charges]
+
+    assert powers(0.1) == powers(1)

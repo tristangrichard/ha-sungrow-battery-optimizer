@@ -344,6 +344,9 @@
       "grid_charging": {
         "name": "Grid charging"
       },
+      "gentle_charging": {
+        "name": "Gentle charging"
+      },
       "enabled": {
         "name": "Enabled"
       },
