@@ -41,14 +41,14 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 
 ### Home Assistant Marketplace (2026.11 and later)
 
-1. Select the button above, or go to **Settings → Marketplace**, open the menu in the top-right corner and select **Add from link**. Enter `tristangrichard/ha-sungrow-battery-optimizer` and select **Add**. Adding a repository this way needs a GitHub connection, which the Marketplace asks you to set up the first time.
-2. Open **Sungrow Battery Optimizer** and select **Install**.
+1. Select the button above, or go to **Settings → Marketplace** and search for **Sungrow Battery Optimizer**.
+2. Open it and select **Install**.
 3. Go to **Settings → Devices & services → Add integration → Sungrow Battery Optimizer**. If it isn't listed yet, restart Home Assistant first.
 
 ### HACS (before 2026.11)
 
-1. Open [this link](https://my.home-assistant.io/redirect/hacs_repository/?owner=tristangrichard&repository=ha-sungrow-battery-optimizer&category=integration), or in HACS add `https://github.com/tristangrichard/ha-sungrow-battery-optimizer` as a custom repository of type *Integration*.
-2. Install **Sungrow Battery Optimizer** and restart Home Assistant.
+1. Open [this link](https://my.home-assistant.io/redirect/hacs_repository/?owner=tristangrichard&repository=ha-sungrow-battery-optimizer&category=integration), or search for **Sungrow Battery Optimizer** in HACS.
+2. Download it and restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration → Sungrow Battery Optimizer**.
 
 ### Manually
