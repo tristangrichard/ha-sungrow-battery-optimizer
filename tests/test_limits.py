@@ -279,6 +279,84 @@ async def test_a_restart_lowers_a_running_charge(hass_tz, calls):
     assert powers(calls) and max(powers(calls)) <= 3200
 
 
+@pytest.mark.parametrize(
+    ("includes_ev", "house", "expected"),
+    [(True, 7800, 3200), (False, 800, 3200), (False, 3000, 1000)],
+)
+async def test_the_car_counts_whether_or_not_the_house_load_has_it(hass_tz, calls, includes_ev, house, expected):
+    """11 kW less the house and 7 kW for the car."""
+    hass = hass_tz
+    set_states(hass, buy=one_cheap_hour)
+    hass.states.async_set("sensor.ev_power", "7000", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.load_power", str(house), {"unit_of_measurement": "W"})
+    await controlled(hass, calls, main_fuse_kw=11, house_load_includes_ev=includes_ev)
+    assert powers(calls)[-1] == expected
+
+
+async def test_a_house_load_without_the_car_makes_room_when_either_rises(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass, buy=one_cheap_hour)
+    await controlled(hass, calls, main_fuse_kw=11, house_load_includes_ev=False)
+    assert powers(calls)[-1] > 4000
+    hass.states.async_set("sensor.ev_power", "7000", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert powers(calls)[-1] == 3200
+    hass.states.async_set("sensor.load_power", "2000", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert powers(calls)[-1] == 2000
+
+
+async def test_no_room_while_a_car_the_house_load_leaves_out_was_never_read(hass_tz, calls):
+    set_states(hass_tz, buy=one_cheap_hour)
+    hass_tz.states.async_set("sensor.ev_power", "unavailable")
+    entry = await controlled(hass_tz, calls, main_fuse_kw=11, house_load_includes_ev=False)
+    assert entry.runtime_data.fuse_room_w() == 0
+    assert (CMD, "Forced charge") not in writes(calls)
+
+
+async def test_house_and_total_with_and_without_the_car(hass_tz, calls):
+    hass = hass_tz
+    set_states(hass)
+    entry = await setup(hass)
+    planner = entry.runtime_data
+    hass.states.async_set("sensor.ev_power", "7", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.load_power", "7800", {"unit_of_measurement": "W"})
+    assert (planner.house_w(), planner.total_w()) == (800, 7800)
+    planner.conf["house_load_includes_ev"] = False
+    hass.states.async_set("sensor.load_power", "800", {"unit_of_measurement": "W"})
+    assert (planner.house_w(), planner.total_w()) == (800, 7800)
+
+
+async def test_the_learned_house_load_is_read_again_when_the_setting_changes(hass_tz, calls, monkeypatch):
+    """The recorder has 1.2 kW for the house sensor and 1 kW for the charger."""
+    hass = hass_tz
+    set_states(hass)
+    asked = []
+
+    def statistics(hass, start, end, ids, period, units, types):
+        asked.append((ids, units))
+        first = int(dt_util.utcnow().timestamp()) // 900 * 900 - 3600
+        means = {"sensor.load_power": 1200.0, "sensor.ev_power": 1000.0}
+        return {i: [{"start": first + n * 300, "mean": means[i]} for n in range(3)] for i in ids}
+
+    class Recorder:
+        async def async_add_executor_job(self, target, *args):
+            return target(*args)
+
+    monkeypatch.setattr("homeassistant.components.recorder.get_instance", lambda hass: Recorder())
+    monkeypatch.setattr("homeassistant.components.recorder.statistics.statistics_during_period", statistics)
+    hass.config.components.add("recorder")
+    entry = await setup(hass)
+    assert [q["house_kwh"] for q in entry.runtime_data.history] == [0.05]
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert len(asked) == 1, "stored"
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "house_load_includes_ev": False})
+    await hass.async_block_till_done()
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert [q["house_kwh"] for q in entry.runtime_data.history] == [0.3]
+    assert asked[-1] == ({"sensor.load_power"}, {"power": "W"})
+
+
 # ---- removal ------------------------------------------------------------------------------
 
 

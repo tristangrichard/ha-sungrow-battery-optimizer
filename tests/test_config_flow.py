@@ -371,3 +371,24 @@ async def test_rejects_windows_that_dont_work(hass: HomeAssistant, change, error
     r = await hass.config_entries.flow.async_configure(r["flow_id"], BATTERY)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {**PLANNING, **change})
     assert r["errors"] == errors
+
+
+async def test_a_house_load_without_the_car_needs_the_charger(hass: HomeAssistant):
+    set_entities(hass)
+    hass.states.async_set("sensor.charger", "0", {"unit_of_measurement": "W"})
+    entry = MockConfigEntry(domain=DOMAIN, title="B", options={"adapter": "sungrow", **SOURCES, **BATTERY, **PLANNING})
+    entry.add_to_hass(hass)
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    key = next(k for k in r["data_schema"].schema if k == "house_load_includes_ev")
+    assert key.default() is True, "as it was before the setting existed"
+    without = {**SOURCES, "house_load_includes_ev": False}
+    r = await hass.config_entries.options.async_configure(r["flow_id"], without)
+    assert r["errors"] == {"ev_power_entity": "charger_needed"}
+    r = await hass.config_entries.options.async_configure(
+        r["flow_id"], {**without, "ev_power_entity": "sensor.charger"}
+    )
+    r = await hass.config_entries.options.async_configure(r["flow_id"], BATTERY)
+    await finish_options(hass, r, PLANNING)
+    assert entry.options["house_load_includes_ev"] is False
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    assert next(k for k in r["data_schema"].schema if k == "house_load_includes_ev").default() is False

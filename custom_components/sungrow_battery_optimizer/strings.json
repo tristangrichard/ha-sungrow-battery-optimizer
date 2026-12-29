@@ -18,14 +18,16 @@
           "solar_forecast_entities": "Solar forecast entities",
           "house_load_entity": "House load power",
           "ev_power_entity": "EV charger power",
+          "house_load_includes_ev": "House load includes the EV charger",
           "solar_power_entity": "Solar power"
         },
         "data_description": {
           "buy_price_entities": "Entities whose attributes list the prices per quarter or hour (e.g. Strømligning `prices`, Nord Pool `raw_today`/`raw_tomorrow`). Add tomorrow's entity too if it is separate.",
           "sell_price_entities": "Same formats. Quarters without a sell price count as 0, so exporting never looks better than storing.",
           "solar_forecast_entities": "Helios, Solcast (today and tomorrow), Forecast.Solar or Open-Meteo Solar Forecast. A p10 forecast is used as is; others are scaled by the solar safety factor.",
-          "house_load_entity": "Total house consumption in W or kW. If it includes the EV charger, also set the EV charger power below and it is subtracted.",
-          "ev_power_entity": "Optional. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
+          "house_load_entity": "House consumption in W or kW. Best is the total with everything in it, the EV charger too.",
+          "ev_power_entity": "Needed if you have an EV charger. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
+          "house_load_includes_ev": "On: the house load sensor counts the charger too, so the charger is subtracted to get the house alone. Off: it leaves the charger out, so the charger is added for the main fuse. Without a charger, leave it on.",
           "solar_power_entity": "Optional. Solar production now, for the logged EV cap and to tell solar from grid when the battery charges (Total saved)."
         }
       },
@@ -82,7 +84,7 @@
           "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change. They replace the typed no-discharge hours. The Sungrow Modbus integration's sensors are filled in for you.",
           "weekend_discharge_window_entities": "Optional: the same for Saturday and Sunday. Without them, the weekend follows the windows above.",
           "weekend_schedule_entity": "Optional: on while the inverter uses the weekend windows. Without it, they always count.",
-          "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
+          "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the house and the EV (3 × 35 A × 230 V = 24.15 kW). The EV charger must be counted for this: set its power sensor, and whether the house load includes it.",
           "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
           "load_percentile": "How busy a day to plan for, from your last 14 days: 50 is a typical one, 90 a busy one. It compares the total use of each six-hour part of the day. Too high, and the battery saves energy it never needs.",
           "fallback_load_kw": "Used for quarters of the day with under 3 days of history.",
@@ -120,6 +122,7 @@
       "reserve_too_high": "The reserve must be below 100%.",
       "options_needed": "A select needs both the charging option and the stop option.",
       "entity_not_found": "This entity doesn't exist.",
+      "charger_needed": "The house load leaves out the charger, so pick the charger's power sensor. Without a charger, leave the switch below on.",
       "options_same": "The two options must be different.",
       "option_unknown": "The select doesn't offer one of these options.",
       "level_not_percent": "The battery level must be a percentage, 0 to 100.",
@@ -143,14 +146,16 @@
           "solar_forecast_entities": "Solar forecast entities",
           "house_load_entity": "House load power",
           "ev_power_entity": "EV charger power",
+          "house_load_includes_ev": "House load includes the EV charger",
           "solar_power_entity": "Solar power"
         },
         "data_description": {
           "buy_price_entities": "Entities whose attributes list the prices per quarter or hour (e.g. Strømligning `prices`, Nord Pool `raw_today`/`raw_tomorrow`). Add tomorrow's entity too if it is separate.",
           "sell_price_entities": "Same formats. Quarters without a sell price count as 0, so exporting never looks better than storing.",
           "solar_forecast_entities": "Helios, Solcast (today and tomorrow), Forecast.Solar or Open-Meteo Solar Forecast. A p10 forecast is used as is; others are scaled by the solar safety factor.",
-          "house_load_entity": "Total house consumption in W or kW. If it includes the EV charger, also set the EV charger power below and it is subtracted.",
-          "ev_power_entity": "Optional. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
+          "house_load_entity": "House consumption in W or kW. Best is the total with everything in it, the EV charger too.",
+          "ev_power_entity": "Needed if you have an EV charger. While the car draws more than the EV threshold, the battery is held (10 W discharge limit) so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned.",
+          "house_load_includes_ev": "On: the house load sensor counts the charger too, so the charger is subtracted to get the house alone. Off: it leaves the charger out, so the charger is added for the main fuse. Without a charger, leave it on.",
           "solar_power_entity": "Optional. Solar production now, for the logged EV cap and to tell solar from grid when the battery charges (Total saved)."
         }
       },
@@ -206,7 +211,7 @@
           "discharge_window_entities": "Optional: sensors with the hours the inverter may discharge the battery, like 16:00-24:00. The plan follows them when they change. They replace the typed no-discharge hours. The Sungrow Modbus integration's sensors are filled in for you.",
           "weekend_discharge_window_entities": "Optional: the same for Saturday and Sunday. Without them, the weekend follows the windows above.",
           "weekend_schedule_entity": "Optional: on while the inverter uses the weekend windows. Without it, they always count.",
-          "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the EV (3 × 35 A × 230 V = 24.15 kW).",
+          "main_fuse_kw": "Optional: the battery won't charge from the grid beyond what the fuse leaves after the house and the EV (3 × 35 A × 230 V = 24.15 kW). The EV charger must be counted for this: set its power sensor, and whether the house load includes it.",
           "solar_safety_factor": "Share of a plain (not p10) forecast to count on.",
           "load_percentile": "How busy a day to plan for, from your last 14 days: 50 is a typical one, 90 a busy one. It compares the total use of each six-hour part of the day. Too high, and the battery saves energy it never needs.",
           "fallback_load_kw": "Used for quarters of the day with under 3 days of history.",
@@ -243,6 +248,7 @@
       "reserve_too_high": "The reserve must be below 100%.",
       "options_needed": "A select needs both the charging option and the stop option.",
       "entity_not_found": "This entity doesn't exist.",
+      "charger_needed": "The house load leaves out the charger, so pick the charger's power sensor. Without a charger, leave the switch below on.",
       "options_same": "The two options must be different.",
       "option_unknown": "The select doesn't offer one of these options.",
       "level_not_percent": "The battery level must be a percentage, 0 to 100.",

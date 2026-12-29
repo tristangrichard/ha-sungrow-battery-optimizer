@@ -35,6 +35,7 @@ from .const import (
     CONF_IDLE_OPTION,
     CONF_LEVEL_ENTITY,
     CONF_LEVEL_SCALE,
+    CONF_LOAD_INCLUDES_EV,
     CONF_LOAD_PERCENTILE,
     CONF_MAIN_FUSE_KW,
     CONF_MAX_CHARGE_KW,
@@ -108,6 +109,7 @@ def sources_schema(cur: Mapping[str, Any]) -> vol.Schema:
             _opt(CONF_SOLAR_FORECAST_ENTITIES, cur): _entity("sensor", multiple=True),
             _req(CONF_HOUSE_LOAD_ENTITY, cur): _entity("sensor", device_class="power"),
             _opt(CONF_EV_POWER_ENTITY, cur): _entity("sensor", device_class="power"),
+            _req(CONF_LOAD_INCLUDES_EV, cur): sel.BooleanSelector(),
             _opt(CONF_SOLAR_POWER_ENTITY, cur): _entity("sensor", device_class="power"),
         }
     )
@@ -254,6 +256,8 @@ def _check_sources(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, st
     for key in (CONF_HOUSE_LOAD_ENTITY, CONF_EV_POWER_ENTITY, CONF_SOLAR_POWER_ENTITY):
         if data.get(key) and hass.states.get(data[key]) is None:
             return {key: "entity_not_found"}
+    if not data.get(CONF_LOAD_INCLUDES_EV, True) and not data.get(CONF_EV_POWER_ENTITY):
+        return {CONF_EV_POWER_ENTITY: "charger_needed"}
     return {}
 
 

@@ -11,6 +11,7 @@ CONF_SELL_PRICE_ENTITIES = "sell_price_entities"
 CONF_SOLAR_FORECAST_ENTITIES = "solar_forecast_entities"
 CONF_HOUSE_LOAD_ENTITY = "house_load_entity"
 CONF_EV_POWER_ENTITY = "ev_power_entity"
+CONF_LOAD_INCLUDES_EV = "house_load_includes_ev"
 CONF_SOLAR_POWER_ENTITY = "solar_power_entity"
 
 # Battery
@@ -84,6 +85,7 @@ SUNGROW_OPTION_KEYS = {
 }
 
 DEFAULTS = {
+    CONF_LOAD_INCLUDES_EV: True,
     CONF_LEVEL_SCALE: LEVEL_SCALE_ABSOLUTE,
     CONF_POWER_SIGN: POWER_SIGN_DISCHARGING,
     CONF_CAPACITY_KWH: 10.0,

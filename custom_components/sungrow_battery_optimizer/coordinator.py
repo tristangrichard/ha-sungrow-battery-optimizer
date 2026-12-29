@@ -38,6 +38,7 @@ from .const import (
     CONF_HOUSE_LOAD_ENTITY,
     CONF_LEVEL_ENTITY,
     CONF_LEVEL_SCALE,
+    CONF_LOAD_INCLUDES_EV,
     CONF_LOAD_PERCENTILE,
     CONF_MAIN_FUSE_KW,
     CONF_MAX_CHARGE_KW,
@@ -284,6 +285,11 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             return reserve + level / 100 * (cap - reserve)
         return level / 100 * cap
 
+    @property
+    def load_includes_ev(self) -> bool:
+        """The house load sensor counts the EV charger too."""
+        return bool(self.conf[CONF_LOAD_INCLUDES_EV])
+
     def ev_w(self) -> float:
         """EV charger power (W), 0 without a sensor."""
         return max(0.0, _num(self.hass, self.conf.get(CONF_EV_POWER_ENTITY)) or 0.0)
@@ -297,7 +303,12 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         load = _num(self.hass, self.conf.get(CONF_HOUSE_LOAD_ENTITY))
         if load is None:
             return None
-        return max(0.0, load - self.ev_w())
+        return max(0.0, load - self.ev_w()) if self.load_includes_ev else max(0.0, load)
+
+    def total_w(self) -> float | None:
+        """Everything that uses power, the EV included (W)."""
+        load = _num(self.hass, self.conf.get(CONF_HOUSE_LOAD_ENTITY))
+        return load if load is None or self.load_includes_ev else load + self.ev_w()
 
     def pv_w(self) -> float:
         """Solar power now (W)."""
@@ -314,16 +325,20 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
     def fuse_room_w(self) -> float | None:
         """What the main fuse leaves for charging the battery now, None without a fuse limit.
 
-        The house load includes the car. Without any reading of it nothing is known to be free.
+        Without any reading of the house, or of a car the house load leaves out, nothing is known
+        to be free.
         """
         fuse = self.conf.get(CONF_MAIN_FUSE_KW)
-        ev = max(0.0, self._last_known(CONF_EV_POWER_ENTITY) or 0.0)
+        ev = self._last_known(CONF_EV_POWER_ENTITY)
         house = self._last_known(CONF_HOUSE_LOAD_ENTITY)
         if not fuse:
             return None
-        if house is None:
+        if house is None or (ev is None and not self.load_includes_ev):
             return 0.0
-        return float(fuse) * 1000 - max(house, ev) - self.inverter_draw.known_w + self.pv_w()
+        ev = max(0.0, ev or 0.0)
+        # A total that includes the car can lag behind the charger's own reading.
+        used = max(house, ev) if self.load_includes_ev else max(0.0, house) + ev
+        return float(fuse) * 1000 - used - self.inverter_draw.known_w + self.pv_w()
 
     def _attrs(self, ids: list[str] | None) -> list[Mapping[str, Any] | None]:
         out = []
@@ -358,7 +373,9 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
     async def async_setup(self) -> None:
         """Load stored state and start the timers."""
         stored = await self._history_store.async_load() or {}
-        self.history = stored.get("quarters", [])
+        # Learned with the car counted the other way, the history is wrong: read it again.
+        if stored.get(CONF_LOAD_INCLUDES_EV, True) == self.load_includes_ev:
+            self.history = stored.get("quarters", [])
         stored = await self._savings_store.async_load()
         self.savings = SavingsLedger.load(stored)
         self.inverter_draw = InverterDraw.load((stored or {}).get("inverter_draw"))
@@ -416,7 +433,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             self._unsub_started = None
         await self._async_save_state()
         # Now, not later: a delayed save would bring the file back after a removal.
-        await self._history_store.async_save({"quarters": self.history})
+        await self._history_store.async_save(self._history_data())
         if self.tracks_savings:
             await self._savings_store.async_save(self._savings_data())
         await super().async_shutdown()
@@ -446,6 +463,10 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
 
     # ---- history (house load per quarter) --------------------------------------------------
 
+    def _history_data(self) -> dict[str, Any]:
+        """The history for storage, and whether the car had to be taken out of it."""
+        return {"quarters": self.history, CONF_LOAD_INCLUDES_EV: self.load_includes_ev}
+
     async def _async_bootstrap_history(self) -> None:
         """Seed the load history from the recorder's 5-minute statistics, if there are any."""
         house = self.conf.get(CONF_HOUSE_LOAD_ENTITY)
@@ -456,6 +477,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             from homeassistant.components.recorder.statistics import statistics_during_period
 
             ev = self.conf.get(CONF_EV_POWER_ENTITY)
+            if not self.load_includes_ev:
+                ev = None  # nothing to take out
             ids = {house} | ({ev} if ev else set())
             end = dt_util.utcnow()
             stats = await get_instance(self.hass).async_add_executor_job(
@@ -465,14 +488,12 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 end,
                 ids,
                 "5minute",
-                None,
+                {"power": "W"},
                 {"mean"},
             )
         except Exception as err:
             _LOGGER.debug("No load history from the recorder: %s", err)
             return
-        unit = self.hass.states.get(house).attributes.get("unit_of_measurement") if self.hass.states.get(house) else "W"
-        scale = 1000 if unit == "kW" else 1
         ev_by_t = {}
         for row in stats.get(ev, []) if ev else []:
             ev_by_t[
@@ -487,7 +508,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             mean = row.get("mean")
             if mean is None:
                 continue
-            w = max(0.0, mean * scale - ev_by_t.get(t, 0) * scale)
+            w = max(0.0, mean - ev_by_t.get(t, 0))
             quarters.setdefault(t // QUARTER_MS * QUARTER_MS, []).append(w)
         self.history = [
             {"t": q, "house_kwh": round(sum(v) / len(v) / 1000 * 0.25, 3)}
@@ -496,7 +517,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         ]
         if self.history:
             _LOGGER.info("Seeded the house load history with %d quarters from the recorder", len(self.history))
-            await self._history_store.async_save({"quarters": self.history})
+            await self._history_store.async_save(self._history_data())
 
     def _sample(self, now_ms: int) -> None:
         """Every minute: add to the current quarter; record the finished one."""
@@ -514,7 +535,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 }
                 cutoff = now_ms - HISTORY_DAYS * 24 * 3600 * 1000
                 self.history = [r for r in self.history if r["t"] > cutoff] + [record]
-                self._history_store.async_delay_save(lambda: {"quarters": self.history}, 60)
+                self._history_store.async_delay_save(self._history_data, 60)
             acc = None
         if acc is None:
             # The quarter's own price from the price list. A price sensor's state can still show the
@@ -562,7 +583,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         reserve = self.capacity_kwh() * float(self.conf[CONF_RESERVE_PCT]) / 100
         flow = Flow(
             battery_w=power,
-            house_w=_num(self.hass, self.conf.get(CONF_HOUSE_LOAD_ENTITY)),
+            house_w=self.total_w(),
             solar_w=self.pv_w(),
             buy=buy,
             sell=lookup(self.sell_prices(), quarter) or 0.0,
