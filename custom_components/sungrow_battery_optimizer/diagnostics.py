@@ -65,6 +65,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "charge_w": coordinator.charge_w,
         "decision": _plain(s.decision),
         "export_limited": s.export_reason if s.export_limited else False,
+        "before_charge": dict(coordinator.adapter.before),
         "limits_to_put_back": dict(coordinator.originals),
         "wanted": [{"entity_id": w.entity_id, "value": str(w.value)} for w in coordinator.adapter.wanted],
         "sent": list(coordinator.adapter.events),

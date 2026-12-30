@@ -222,6 +222,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     state = await stores["state"].async_load() or {}
     adapter = make_adapter(hass, {**DEFAULTS, **entry.data, **entry.options})
     if state.get("control_enabled") and state.get("charge"):
+        adapter.before = dict(state.get("before_charge") or {})
         adapter.want(adapter.stop_writes())
     adapter.want([Write(entity_id, value) for entity_id, value in (state.get("originals") or {}).items()])
     await adapter.async_apply(int(dt_util.utcnow().timestamp() * 1000))

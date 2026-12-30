@@ -108,7 +108,12 @@ class Adapter:
         self.writer = EnsureWriter()
         self.events: deque[dict[str, Any]] = deque(maxlen=EVENTS_KEPT)  # what was sent, for the diagnostics
         self.wanted: list[Write] = []
+        self.before: dict[str, Any] = {}  # what the charge's entities held before it
         self.charge_end: int | None = None  # when the running charge should end, for inverters that take a time
+
+    def remember(self) -> bool:
+        """Before a charge: keep in ``before`` what ``stop_writes`` puts back. True when that is new."""
+        return False
 
     def resolve(self, w: Write) -> Write:
         """The write as the entity takes it (the Sungrow adapter has two sets of options)."""

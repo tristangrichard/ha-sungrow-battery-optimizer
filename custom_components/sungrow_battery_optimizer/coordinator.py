@@ -440,6 +440,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.originals = dict(state.get("originals") or {})
         if charge := state.get("charge"):
             self.charge = ChargeState(**charge)
+            self.adapter.before = dict(state.get("before_charge") or {})
         if isinstance(state.get("plan_log"), list):
             self.describer.log = state["plan_log"]
         if self.window_entities and (saved := state.get("discharge_schedule")):
@@ -511,6 +512,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 "charge": self.charge.as_dict() if self.charge else None,
                 "originals": self.originals,
                 "discharge_schedule": asdict(self.discharge_schedule) if self.discharge_schedule else None,
+                **({"before_charge": self.adapter.before} if self.charge and self.adapter.before else {}),
             }
         )
 
@@ -793,6 +795,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         if self.snapshot.control_enabled:
             # Asked for on every run; the writer never re-sends a confirmed value.
             if self.charge and self.charge_w:
+                if self.adapter.remember():
+                    await self._async_save_state()  # before the first write, so a restart can't lose it
                 self.adapter.charge_end = self.charge.end
                 self.adapter.want(self.adapter.charge_writes(self.charge_w))
             elif self.charge or decision.command == "stop":
@@ -859,6 +863,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.adapter.writer.forget()
         self.adapter.wanted = []
         if enabled:
+            self.adapter.before = {}
             await self._async_save_state()
             await self.async_execute()
             return

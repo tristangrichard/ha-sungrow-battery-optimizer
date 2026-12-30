@@ -228,7 +228,7 @@ Beta. These are written through the [FoxESS - Modbus](https://github.com/nathanm
 | Command | Writes |
 | --- | --- |
 | Start or change a grid charge | `number.force_charge_power` → kW, `select.work_mode` → `Force Charge` |
-| Stop | `select.work_mode` → `Self Use` |
+| Stop | `select.work_mode` and `number.force_charge_power` → back to what they were |
 | Discharge limit | `number.max_discharge_current` → A (0 A holds the battery); then back to what it was |
 | Export limit | `number.export_power_limit` → 0, then back to what it was. Only where your model has it. |
 
@@ -236,7 +236,7 @@ Good to know:
 
 - **Models:** the inverter needs a Work Mode select with `Force Charge`, and a Max Discharge Current number. The H1 over LAN, AIO-H3, Kuara H3 and H1-US don't have both, so they can't be controlled.
 - **The discharge limit is in A**, so it is worked out from the battery voltage when the limit changes. It can be a few percent off as the voltage moves.
-- **After a grid charge the work mode is always Self Use**, also if it was Feed-in First before.
+- **Keep the work mode on Self Use:** the plan counts on the battery running the house. Another mode is put back as it was after each grid charge.
 - **Solar during a grid charge:** on some models, Force Charge takes grid power before solar, so solar production can drop while it runs. See the integration's [supported features](https://github.com/nathanmarlor/foxess_modbus/wiki/Supported-Features).
 - **If Home Assistant stops during a charge**, the inverter goes to Back-up mode until the planner is running again.
 - **Turn off the inverter's own charge periods and mode scheduler**, so only one thing drives it.
@@ -300,6 +300,13 @@ Every kWh taken out of the battery counts a wear cost: 5% of the average of the 
 Starting a grid charge counts as much as 0.05 kWh at the average of the known buy prices. Topping up a nearly full battery is slow and wasteful, so using a little and buying it straight back rarely pays, and one long charge beats several short ones. This also only steers the choice. A charge that goes on where prices jump is split there, so a little at the dear end doesn't run at the power of the cheap hours.
 
 Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency.
+
+## Removing it
+
+Delete the integration under **Settings → Devices & services**. If it is in control, it first ends a charge it started and puts the inverter's own discharge limit, export limit and highest battery level back to what they were.
+
+- **Sungrow** goes to self-consumption with a forced power of 0. **FoxESS** gets its work mode and charge power from before the charge. **Huawei** goes back to its own working mode.
+- **The inverter must be reachable** at that moment, as the values are sent once. To be sure, turn off **Control** first, check the values, then delete.
 
 ## Reporting a problem
 

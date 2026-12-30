@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_CALL_SERVICE
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -225,7 +226,8 @@ async def test_discharge_limit_in_watts(hass: HomeAssistant):
 # ---- in control ---------------------------------------------------------------------------
 
 
-async def test_charges_and_hands_back(hass_tz, actions):  # noqa: F811
+@pytest.mark.parametrize("way", ["remove", "disable_control"])
+async def test_charges_and_hands_back(hass_tz, actions, way):  # noqa: F811
     hass = hass_tz
     set_states(hass)
     battery = add_huawei(hass)
@@ -242,6 +244,16 @@ async def test_charges_and_hands_back(hass_tz, actions):  # noqa: F811
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert actions == [], "shadow mode"
+    limits = []
+
+    @callback
+    def number(event: Event) -> None:
+        data = event.data["service_data"]
+        if data.get("entity_id") == DISCHARGE:
+            limits.append(data["value"])
+            hass.states.async_set(DISCHARGE, str(data["value"]), hass.states.get(DISCHARGE).attributes)
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, number)
     await hass.services.async_call(DOMAIN, "enable_control", {}, blocking=True)
     await hass.async_block_till_done()
     [(action, data)] = actions
@@ -249,5 +261,11 @@ async def test_charges_and_hands_back(hass_tz, actions):  # noqa: F811
     left_min = (entry.runtime_data.charge.end - dt_util.utcnow().timestamp() * 1000) / 60_000
     assert data["duration"] == pytest.approx(left_min + 5, abs=1)
     assert 1000 <= data["power"] <= 4500
-    await hass.services.async_call(DOMAIN, "disable_control", {}, blocking=True)
+    assert limits == [0], "the battery is held during a charge"
+    if way == "remove":
+        assert await hass.config_entries.async_remove(entry.entry_id)
+    else:
+        await hass.services.async_call(DOMAIN, way, {}, blocking=True)
+    await hass.async_block_till_done()
     assert actions[1:] == [("stop", {"device_id": battery})]
+    assert limits == [0, 5000], "what it was"

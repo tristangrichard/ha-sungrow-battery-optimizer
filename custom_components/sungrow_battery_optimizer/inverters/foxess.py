@@ -99,7 +99,7 @@ class FoxessAdapter(Adapter):
     """FoxESS hybrid inverters through the FoxESS - Modbus integration.
 
     Charge: force charge power (kW), then work mode "Force Charge".
-    Stop: work mode "Self Use".
+    Stop: the work mode and charge power from before the charge, or "Self Use" if not known.
     Discharge limit: the max discharge current (A), worked out from the battery's voltage.
     """
 
@@ -197,8 +197,32 @@ class FoxessAdapter(Adapter):
         ]
 
     def stop_writes(self) -> list[Write]:
-        """Back to self-consumption."""
-        return [Write(self.conf[CONF_WORK_MODE_ENTITY], FOXESS_SELF_USE)]
+        """Back to the work mode and charge power from before the charge."""
+        mode, power = self.conf[CONF_WORK_MODE_ENTITY], self.conf[CONF_CHARGE_POWER_ENTITY]
+        out = [Write(mode, self.before.get(mode, FOXESS_SELF_USE))]
+        if power in self.before:
+            out.append(Write(power, self.before[power]))
+        return out
+
+    def remember(self) -> bool:
+        """The work mode and charge power, unless the inverter is in a charge already.
+
+        After a restart in the middle of a charge, what was saved counts: the inverter may have
+        changed mode by itself while nobody drove it.
+        """
+        mode, power = self.conf[CONF_WORK_MODE_ENTITY], self.conf[CONF_CHARGE_POWER_ENTITY]
+        wanted = self.writer.wanted(mode)
+        if wanted == FOXESS_CHARGE or (wanted is None and self.before):
+            return False
+        state = self.hass.states.get(mode)
+        if state is None or state.state in (FOXESS_CHARGE, "unknown", "unavailable"):
+            return False
+        now = {mode: state.state}
+        if (value := self.read(power)) is not None:
+            now[power] = value
+        changed = now != self.before
+        self.before = now
+        return changed
 
     def discharge_writes(self, max_w: int) -> list[Write]:
         """Battery max discharge current. 0 A holds the battery."""

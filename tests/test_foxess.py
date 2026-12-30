@@ -269,7 +269,7 @@ def sent(hass: HomeAssistant) -> list[tuple]:
     return out
 
 
-async def start(hass: HomeAssistant, **changes) -> None:
+async def start(hass: HomeAssistant, **changes) -> MockConfigEntry:
     set_states(hass, **changes)
     for name, (state, attrs) in FOXESS.items():
         hass.states.async_set(name, state, attrs)
@@ -286,6 +286,7 @@ async def start(hass: HomeAssistant, **changes) -> None:
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    return entry
 
 
 async def control(hass: HomeAssistant, service: str) -> None:
@@ -327,3 +328,65 @@ async def test_limits_export_with_only_a_number(hass_tz, sent):  # noqa: F811
     assert ("number.export_power_limit", 0) in sent
     await control(hass, "disable_control")
     assert sent[-1] == ("number.export_power_limit", 8000)
+
+
+def shown(hass: HomeAssistant) -> dict[str, str | float]:
+    """What the inverter holds, in everything that is written."""
+    out: dict[str, str | float] = {}
+    for key, entity_id in INVERTER.items():
+        if key != "battery_voltage_entity":
+            value = hass.states.get(entity_id).state
+            out[entity_id] = value if entity_id.startswith("select.") else float(value)
+    return out
+
+
+@pytest.mark.parametrize("way", ["remove", "remove after a restart", "control off"])
+async def test_everything_is_put_back_as_it_was(hass_tz, sent, way):  # noqa: F811
+    hass = hass_tz
+    entry = await start(hass)
+    mode = hass.states.get("select.work_mode")
+    hass.states.async_set("select.work_mode", "Feed-in First", mode.attributes)
+    hass.states.async_set("number.force_charge_power", "1.2", hass.states.get("number.force_charge_power").attributes)
+    before = shown(hass)
+    await control(hass, "enable_control")
+    assert hass.states.get("select.work_mode").state == "Force Charge"
+    assert shown(hass) != before
+    if way == "control off":
+        await control(hass, "disable_control")
+    else:
+        if way == "remove after a restart":
+            # What the inverter does by itself without Home Assistant is not what it was set to.
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            hass.states.async_set("select.work_mode", "Back-up", mode.attributes)
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+            assert hass.states.get("select.work_mode").state == "Force Charge", "the charge goes on"
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    assert shown(hass) == before
+
+
+async def test_put_back_when_the_charge_ends(hass_tz, sent):  # noqa: F811
+    hass = hass_tz
+    await start(hass)
+    before = shown(hass)
+    await control(hass, "enable_control")
+    hass.states.async_set("sensor.battery_soc", "100", PERCENT)
+    await hass.async_block_till_done()
+    after = shown(hass)
+    assert after["select.work_mode"] == before["select.work_mode"]
+    assert after["number.force_charge_power"] == before["number.force_charge_power"]
+
+
+async def test_removing_while_a_limit_is_on(hass_tz, sent):  # noqa: F811
+    hass = hass_tz
+    entry = await start(hass, level=100, sell=-0.1, buy=lambda h: 4.0 if h < 6 else 1.0)
+    before = shown(hass)
+    await control(hass, "enable_control")
+    hass.states.async_set("sensor.ev_power", "7000", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    limited = shown(hass)
+    assert limited["number.max_discharge_current"] == limited["number.export_power_limit"] == 0
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert shown(hass) == before
