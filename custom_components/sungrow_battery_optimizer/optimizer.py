@@ -57,6 +57,11 @@ class Quarter:
 GENTLE_SHARE = 0.02
 GENTLE_FLOOR = 1 / 3
 
+# What starting a grid charge counts extra while planning, in kWh at the average price. Topping up a
+# nearly full battery is slow and loses more than the efficiencies say, so using a little and buying
+# it straight back costs more than it saves. It also keeps one charge from being cut in pieces.
+CHARGE_START_KWH = 0.05
+
 # Battery wear per kWh taken out, as a share of the average price, so it works in any currency.
 WEAR_SHARE = 0.05
 
@@ -86,6 +91,8 @@ class Options:
     terminal_value_per_kwh: float | None = None  # None = estimate it
     gentle_charging: bool = False  # charge slower from the grid where that costs little
     gentle_floor: float = GENTLE_FLOOR  # share of full power below which slower brings nothing
+    charge_start_cost: float = 0.0  # counts for every grid charge that starts; only steers the choice
+    charging: bool = False  # a grid charge is running now: carrying on isn't a start
 
 
 @dataclass
@@ -152,16 +159,25 @@ def estimate_terminal_value(quarters: Sequence[Quarter], charge_efficiency: floa
     return min(prices) / charge_efficiency
 
 
+def average_price(prices: Iterable[float]) -> float:
+    """The average size of the known prices."""
+    known = [abs(p) for p in prices if math.isfinite(p)]
+    return sum(known) / len(known) if known else 0.0
+
+
 def automatic_wear_cost(prices: Iterable[float]) -> float:
     """Wear per kWh taken out of the battery when no amount is set: a share of the average price."""
-    known = [abs(p) for p in prices if math.isfinite(p)]
-    return WEAR_SHARE * sum(known) / len(known) if known else 0.0
+    return WEAR_SHARE * average_price(prices)
+
+
+def charge_start_cost(prices: Iterable[float]) -> float:
+    """What starting a grid charge counts extra."""
+    return CHARGE_START_KWH * average_price(prices)
 
 
 def gentle_rate(quarters: Sequence[Quarter]) -> float:
     """What gentle charging counts extra per kWh at full power."""
-    prices = [abs(q.buy) for q in quarters if math.isfinite(q.buy)]
-    return GENTLE_SHARE * sum(prices) / len(prices) if prices else 0.0
+    return GENTLE_SHARE * average_price(q.buy for q in quarters)
 
 
 def natural_soc(soc_kwh: float, q: Quarter, battery: Battery, h: float) -> float:
@@ -251,6 +267,7 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
     level_kwh = [i * step for i in range(levels + 1)]
     gentle = gentle_rate(quarters) if opts.gentle_charging else 0.0
     full_kwh = battery.max_charge_kw * h
+    start_cost = opts.charge_start_cost
 
     max_up = math.ceil(battery.max_charge_kw * h * battery.charge_efficiency / step)
     lowest = level_kwh[min_level]
@@ -286,40 +303,53 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
             return values[i]
         return values[i] * (1 - part) + values[i + 1] * part
 
-    def best_move(soc: float, t: int, after: list[float]) -> tuple[float, float]:
-        """Lowest cost from quarter t on, and the level that quarter ends at."""
+    def best_move(soc: float, t: int, charging: bool) -> tuple[float, float]:
+        """Lowest cost from quarter t on, and the level that quarter ends at.
+
+        charging: the quarter before charged from the grid, so doing so again isn't a new start.
+        """
         q = quarters[t]
         natural = natural_end(soc, q)
         best, end = INF, soc
         for target in targets(soc, natural, q.ceiling(soc, highest)):
-            later = value_at(after, target)
-            if not math.isfinite(later):
-                continue
             c = _step_cost(soc, target, q, battery, opts)
             if c is None:
+                continue
+            from_grid = c[3] > 1e-6
+            later = value_at(values[t + 1][from_grid], target)
+            if not math.isfinite(later):
                 continue
             # A tiny nudge towards self-consumption so ties don't trigger needless actions.
             total = c[0] + later + abs(target - natural) * 1e-6
             if gentle and c[3] > 0:
                 # Only steers the choice: the plan's cost stays what is paid.
                 total += c[3] * gentle * max(c[3] / full_kwh, opts.gentle_floor)
+            if from_grid and not charging:
+                total += start_cost
             if total < best:
                 best, end = total, target
         return best, end
 
-    # values[t][i]: lowest cost from quarter t on, starting it at level i.
-    values = [[INF] * (levels + 1) for _ in range(n)]
-    values.append([-(level_kwh[i] - battery.min_soc_kwh) * terminal for i in range(levels + 1)])
+    # values[t][charging][i]: lowest cost from quarter t on, starting it at level i, with the quarter
+    # before charging from the grid or not. Without a start cost that makes no difference.
+    left = [-(level_kwh[i] - battery.min_soc_kwh) * terminal for i in range(levels + 1)]
+    values = [[left, left] for _ in range(n + 1)]
     for t in range(n - 1, -1, -1):
-        for i in range(min_level, levels + 1):
-            values[t][i] = best_move(level_kwh[i], t, values[t + 1])[0]
+        idle, busy = (
+            [INF] * min_level + [best_move(level_kwh[i], t, charging)[0] for i in range(min_level, levels + 1)]
+            if start_cost or not charging
+            else None
+            for charging in (False, True)
+        )
+        values[t] = [idle, busy or idle]
 
     steps: list[Step] = []
     soc = max(lowest, min(highest, battery.soc_kwh))
     total_cost = 0.0
+    charging = opts.charging
     for t in range(n):
         q = quarters[t]
-        value, end = best_move(soc, t, values[t + 1])
+        value, end = best_move(soc, t, charging)
         if not math.isfinite(value):
             return Result(False, [], None, None, terminal)
         cost, imp, exp, grid, dis = _step_cost(soc, end, q, battery, opts)  # type: ignore[misc]
@@ -342,6 +372,7 @@ def optimise_battery(quarters: Sequence[Quarter], battery: Battery, opts: Option
         steps.append(s)
         total_cost += cost
         soc = end
+        charging = grid > 1e-6
     return Result(
         feasible=True,
         steps=steps,

@@ -8,7 +8,7 @@ and the discharge limit per quarter. Pure Python, no Home Assistant imports.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, tzinfo
 import math
@@ -22,7 +22,9 @@ from .optimizer import (
     Options,
     Quarter,
     Result,
+    Step,
     automatic_wear_cost,
+    charge_start_cost,
     js_round,
     optimise_battery,
     quarter_of_day,
@@ -116,6 +118,7 @@ class PlannerInputs:
     inverter_draw_w: float = 0.0  # the inverter's own draw, on top of the house load
     capacity_kwh: float | None = None  # measured capacity, overrides the setting
     max_soc_pct: Mapping[date, float] = field(default_factory=dict)  # highest level per local day, else 100
+    charging: bool = False  # a grid charge is running
 
 
 @dataclass
@@ -258,6 +261,32 @@ def make_battery(inputs: PlannerInputs, settings: PlannerSettings) -> Battery:
     )
 
 
+def split_charge(steps: Sequence[Step], power_w: Callable[[Sequence[Step]], int], slack: float) -> list[list[Step]]:
+    """Cut a charge into windows that each run at one power without costing much more than planned.
+
+    Prices can jump during a charge: a little at the dear end must not run at the cheap hours' power.
+    """
+
+    def extra(part: Sequence[Step]) -> float:
+        """What one power for the whole part costs on top of the plan: it runs until all is charged."""
+        left = sum(s.grid_charge_kwh for s in part)
+        most = power_w(part) / 1000 * 0.25
+        cost = 0.0
+        for s in part:
+            kwh = min(left, most)
+            left -= kwh
+            cost += (kwh - s.grid_charge_kwh) * s.buy
+        return cost
+
+    whole = extra(steps)
+    if len(steps) < 2 or whole <= slack:
+        return [list(steps)]
+    cut = min(range(1, len(steps)), key=lambda i: extra(steps[:i]) + extra(steps[i:]))
+    if extra(steps[:cut]) + extra(steps[cut:]) > whole - slack:
+        return [list(steps)]
+    return split_charge(steps[:cut], power_w, slack) + split_charge(steps[cut:], power_w, slack)
+
+
 def plan_from_quarters(
     quarters: list[Quarter],
     battery: Battery,
@@ -266,13 +295,20 @@ def plan_from_quarters(
     *,
     now: int,
     wear: float,
+    start_cost: float = 0.0,
+    charging: bool = False,
     house_w: float | None = None,
     ev_w: float = 0.0,
     pv_w: float = 0.0,
 ) -> Plan | None:
     """Optimise and derive the commands. None when there's no feasible plan."""
     quarter_start = now // QUARTER_MS * QUARTER_MS
-    opts = Options(wear_cost_per_kwh=wear, gentle_charging=settings.gentle_charging)
+    opts = Options(
+        wear_cost_per_kwh=wear,
+        gentle_charging=settings.gentle_charging,
+        charge_start_cost=start_cost,
+        charging=charging,
+    )
     lowest_w = settings.min_charge_w
     if settings.gentle_charging:
         lowest_w = settings.gentle_power_w
@@ -303,32 +339,31 @@ def plan_from_quarters(
         return (kwh - battery.min_soc_kwh) / (battery.capacity_kwh - battery.min_soc_kwh) * 100
 
     ceilings = {q.start: q.ceiling(0, battery.capacity_kwh) for q in quarters}
+
+    def window_power_w(steps: Sequence[Step]) -> int:
+        """A window runs at one power. The highest one is done early; the average takes the whole window."""
+        kwh = [s.grid_charge_kwh or 0 for s in steps]
+        quarter_kwh = sum(kwh) / len(kwh) if settings.gentle_charging else max(kwh)
+        most = round(settings.max_charge_kw * 1000)
+        return max(round(lowest_w), min(most, math.floor(quarter_kwh / 0.25 * 1000 + 0.5)))
+
     charges = []
     for g in summarise_steps([s for s in result.steps if s.start < quarter_start + DAY_MS]):
         if g.action != "charge":
             continue
-        kwh = [s.grid_charge_kwh or 0 for s in g.steps]
-        # A window runs at one power. The highest one is done early; the average takes the whole window.
-        quarter_kwh = sum(kwh) / len(kwh) if settings.gentle_charging else max(kwh)
-        charges.append(
-            ChargeWindow(
-                start=g.start,
-                end=g.end,
-                # Rounded up, but never to a level the battery can't reach.
-                target_level=max(
-                    0,
-                    min(
-                        math.ceil(level(g.steps[-1].soc_end_kwh) - 1e-9),
-                        math.floor(level(ceilings[g.steps[-1].start]) + 1e-9),
-                    ),
-                ),
-                power_w=max(
-                    round(lowest_w),
-                    min(round(settings.max_charge_kw * 1000), math.floor(quarter_kwh / 0.25 * 1000 + 0.5)),
-                ),
-                max_price=max(s.buy for s in g.steps),
+        for steps in split_charge(g.steps, window_power_w, start_cost):
+            last = steps[-1]
+            # Rounded up, but never to a level the battery can't reach.
+            target = min(math.ceil(level(last.soc_end_kwh) - 1e-9), math.floor(level(ceilings[last.start]) + 1e-9))
+            charges.append(
+                ChargeWindow(
+                    start=steps[0].start,
+                    end=last.start + QUARTER_MS,
+                    target_level=max(0, target),
+                    power_w=window_power_w(steps),
+                    max_price=max(s.buy for s in steps),
+                )
             )
-        )
     discharge = []
     for k, s in enumerate(result.steps[:8]):
         if k == 0:
@@ -374,5 +409,15 @@ def make_plan(inputs: PlannerInputs, settings: PlannerSettings, tz: tzinfo, *, p
         # From all known prices, today's past ones too, so it doesn't drift as the day goes by.
         wear = automatic_wear_cost(inputs.buy.values())
     return plan_from_quarters(
-        quarters, battery, settings, tz, now=inputs.now, wear=wear, house_w=inputs.house_w, ev_w=inputs.ev_w, pv_w=pv_w
+        quarters,
+        battery,
+        settings,
+        tz,
+        now=inputs.now,
+        wear=wear,
+        start_cost=charge_start_cost(inputs.buy.values()),
+        charging=inputs.charging,
+        house_w=inputs.house_w,
+        ev_w=inputs.ev_w,
+        pv_w=pv_w,
     )

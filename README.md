@@ -244,6 +244,8 @@ With gentle charging on, a kWh from the grid counts up to 2% of the average pric
 
 Every kWh taken out of the battery counts a wear cost: 5% of the average of the known buy prices, or the amount you set under Planning. The `wear_cost_per_kwh` attribute of `sensor.<name>_plan` shows what the plan used.
 
+Starting a grid charge counts as much as 0.05 kWh at the average of the known buy prices. Topping up a nearly full battery is slow and wasteful, so using a little and buying it straight back rarely pays, and one long charge beats several short ones. This also only steers the choice. A charge that goes on where prices jump is split there, so a little at the dear end doesn't run at the power of the cheap hours.
+
 Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency.
 
 ## Development

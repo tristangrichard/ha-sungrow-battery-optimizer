@@ -169,11 +169,12 @@ def test_gentle_charging_spreads_a_charge_over_a_flat_night():
 
 def test_gentle_charging_still_hurries_in_a_short_cheap_spell():
     now = local_ms(2026, 11, 28, 0, 0)
-    fast, gentle = night(now, lambda h: 1.0 if h < 2 else 2.0 if h < 6 else 4.0)
+    _, gentle = night(now, lambda h: 1.0 if h < 2 else 2.0 if h < 6 else 4.0)
     first = gentle.charges[0]
     assert first.end == local_ms(2026, 11, 28, 2, 0)
     assert first.power_w > 4000
-    assert first.target_level == fast.charges[0].target_level
+    assert first.target_level > 90, "nearly all of it while it is cheap"
+    assert all(w.power_w < 2000 for w in gentle.charges[1:]), "the rest doesn't run at the cheap hours' power"
 
 
 def test_a_gentle_window_reaches_its_target_at_its_one_power():
@@ -237,3 +238,57 @@ def test_automatic_wear_cost_plans_the_same_in_any_currency():
     assert abs(euro.wear_cost_per_kwh - 0.13 * kroner.wear_cost_per_kwh) < 1e-9
     assert not plan(0.13, wear=0.1).charges, "one amount for every currency stops worthwhile charges"
     assert plan(1, wear=0).wear_cost_per_kwh == 0, "0 is an amount, not automatic"
+
+
+def bought(plan):
+    """What the charge windows cost when each runs at its power until its target is reached."""
+    level, cost = plan.level_pct(plan.battery.soc_kwh), 0.0
+    price = {q.start: q.buy for q in plan.quarters}
+    for w in plan.charges:
+        for t in range(w.start, w.end, QUARTER_MS):
+            kwh = min(w.power_w / 4000, max(0.0, w.target_level - level) / 100 * 8.64 / 0.94)
+            level += kwh * 0.94 / 8.64 * 100
+            cost += kwh * price[t]
+    return cost
+
+
+def test_windows_cost_about_what_the_plan_does():
+    """One power per window must not move the charge into the dear quarters."""
+    now = local_ms(2026, 11, 28, 0, 0)
+    shapes = (
+        lambda h: 1.0 if h < 2 else 2.0 if h < 6 else 4.0,
+        lambda h: 2.0 if h < 2 else 1.0 if h < 3.5 else 4.0,
+        lambda h: 1.0 + 0.3 * h if h < 6 else 4.0,
+    )
+    for shape in shapes:
+        for plan in night(now, shape):
+            planned = sum(s.grid_charge_kwh * s.buy for s in plan.result.steps if s.action == "charge")
+            assert bought(plan) < planned + 0.25
+
+
+def test_does_not_use_a_little_to_buy_it_straight_back():
+    """A full battery and one dear quarter: refilling right after gains less than it loses near full."""
+    now = local_ms(2026, 11, 28, 6, 45)
+    buy = prices(
+        now, lambda h: 1.21 if h < 0.25 else 0.98 if h < 0.5 else 1.15 if h < 1 else 1.3 if h < 10 else 2.8, 14
+    )
+    for settings in (SETTINGS, GENTLE):
+        plan = make_plan(inputs(now, buy, soc_kwh=9.6, load_profile=[0.35] * 96), settings, TZ)
+        assert plan.first.action == "hold"
+        assert plan.charges == []
+
+
+def test_a_charge_is_not_cut_for_a_slightly_dearer_quarter():
+    now = local_ms(2026, 11, 28, 0, 0)
+    buy = prices(now, lambda h: 1.02 if h in (1.0, 2.0) else 1.0 if h < 4 else 4.0, hours=22)
+    for settings in (SETTINGS, GENTLE):
+        assert len(make_plan(inputs(now, buy, soc_kwh=1.0), settings, TZ).charges) == 1
+
+
+def test_a_running_charge_carries_on_without_a_new_start():
+    """Topping up the last bit isn't worth starting for, but a charge that runs finishes it."""
+    now = local_ms(2026, 11, 28, 3, 0)
+    buy = prices(now, lambda h: 1.0 if h < 0.25 else 1.25, hours=20)
+    base = inputs(now, buy, soc_kwh=9.1, load_profile=[0.25] * 96)
+    assert not make_plan(base, SETTINGS, TZ).charges
+    assert make_plan(replace(base, charging=True), SETTINGS, TZ).charges[0].start == now

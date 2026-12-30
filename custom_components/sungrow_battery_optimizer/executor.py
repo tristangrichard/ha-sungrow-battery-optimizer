@@ -28,6 +28,7 @@ RESEND_MS = 50 * 1000
 GIVE_UP_MS = 15 * 60 * 1000
 RAISE_AFTER_MS = 5 * 60 * 1000
 FUSE_STEP_W = 100
+ALMOST_DONE_MS = 5 * 60 * 1000
 
 
 @dataclass
@@ -126,7 +127,16 @@ def decide(
     carry_on = (
         following is not None and grid_charging_allowed and not (level is not None and following.target_level <= level)
     )
-    if running is not None and level is not None and level >= running.target_level:
+    # One charge in two windows: at its target just before the next window starts, it runs on into it.
+    runs_on = (
+        running is not None
+        and level is not None
+        and grid_charging_allowed
+        and plan_is_fresh(plan, now)
+        and 0 < running.end - now <= ALMOST_DONE_MS
+        and any(w.start == running.end and w.target_level > level for w in plan.charges)  # type: ignore[union-attr]
+    )
+    if running is not None and level is not None and level >= running.target_level and not runs_on:
         # "Wait till target reached".
         running = None
         reason = f"target {state.target_level}% reached"  # type: ignore[union-attr]

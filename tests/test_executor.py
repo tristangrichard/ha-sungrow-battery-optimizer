@@ -171,3 +171,15 @@ def test_throttle_lowers_at_once_and_raises_after_five_minutes():
     assert t.update(4500, 1500, 1000, 9 * minute) == 1500
     assert t.update(2000, 9000, 1000, 10 * minute) == 2000, "a new window starts at its own power"
     assert t.update(2000, -500, 0, 11 * minute) == 0
+
+
+def test_reaching_the_target_just_before_the_next_window_does_not_stop():
+    first = ChargeWindow(at(3, 30), at(4), 60, 4500, 1.0)
+    split = control(at(3, 45), charges=[first, ChargeWindow(at(4), at(4, 45), 100, 2500, 1.7)])
+    state = ChargeState.from_window(first)
+    d = run(split, at(3, 57), state, level=60.0)
+    assert d.command is None and d.charge == state
+    assert run(split, at(4), state, level=61.0).command == "switch"
+    assert run(split, at(3, 50), state, level=60.0).command == "stop", "long before the next window"
+    assert run(split, at(3, 57), state, level=60.0, allowed=False).command == "stop"
+    assert run(control(at(3, 45), charges=[first]), at(3, 57), state, level=60.0).command == "stop"

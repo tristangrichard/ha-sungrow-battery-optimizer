@@ -702,6 +702,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 inverter_draw_w=self.inverter_draw.known_w,
                 capacity_kwh=self.capacity_kwh(),
                 max_soc_pct=self.max_soc_plan(),
+                charging=self.charge is not None,
             ),
             None,
         )
