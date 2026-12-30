@@ -13,6 +13,9 @@ Supported inverters:
 
 It starts in **shadow mode**: it plans and publishes what it would do, and touches nothing until you turn on **Control**.
 
+> [!WARNING]
+> **Use at your own risk.** This integration controls your inverter and battery. It comes without any warranty, and the author is not liable for damage, lost warranty, costs or lost savings from using it (see the [license](LICENSE)). Check that your inverter and battery allow this kind of control, and keep an eye on it after setup and updates. It is a private project, not affiliated with or endorsed by Sungrow, FoxESS, Huawei or 1KOMMA5°.
+
 ## Features
 
 - **Reduces energy cost.** Every quarter of an hour it finds the cheapest way to run the battery over all known prices (today, and tomorrow once published), using dynamic programming over the battery level. It counts charge and discharge losses, a wear cost per kWh (5% of the average buy price, so it fits any currency, unless you set an amount), and the value of energy still stored when the prices run out. It compares the plan with plain self-consumption and publishes the estimated saving.
@@ -320,4 +323,4 @@ uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements_test.txt
 
 ## License
 
-MIT
+[MIT](LICENSE): provided "as is", without warranty or liability.
