@@ -32,7 +32,7 @@ from .optimizer import (
     summarise_steps,
 )
 
-HOLD_W = 10  # discharge limit that holds the battery (Sungrow's lowest useful value)
+HOLD_W = 10  # discharge limit that holds the battery (an adapter may send its inverter another value for it)
 DAY_MS = 24 * 3600 * 1000
 
 

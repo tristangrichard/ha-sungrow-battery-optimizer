@@ -1,8 +1,15 @@
 # Sungrow Battery Optimizer
 
-An open-source, local alternative to 1KOMMA5° Heartbeat for Home Assistant. It plans when to charge your Sungrow home battery from the grid and how far to let it discharge, from dynamic electricity prices, your solar forecast and your house's own consumption. Everything runs inside Home Assistant, and every input is yours to pick.
+An open-source, local alternative to 1KOMMA5° Heartbeat for Home Assistant. It plans when to charge your home battery from the grid and how far to let it discharge, from dynamic electricity prices, your solar forecast and your house's own consumption. Everything runs inside Home Assistant, and every input is yours to pick.
 
-It is built for the Sungrow SHx hybrid inverters that the Sungrow SHx Modbus integration supports. Other inverters work through the generic adapter.
+Supported inverters:
+
+- **Sungrow** SHx hybrid inverters, through the Sungrow SHx Modbus integration
+- **FoxESS** hybrid inverters, through the FoxESS - Modbus integration: **beta**, see [FoxESS](#foxess) for which models
+- **Huawei** SUN2000 inverters with a battery, through the Huawei Solar integration: **beta**, see [Huawei](#huawei)
+- **Others** through the generic adapter, where you pick the entities
+
+**Beta** means the commands follow the maker's integration and are tested against a simulated inverter, but not yet confirmed on a real one. Leave **Control** off for the first days, watch the first grid charge, and please [report](https://github.com/tristangrichard/ha-sungrow-battery-optimizer/issues) how it went.
 
 It starts in **shadow mode**: it plans and publishes what it would do, and touches nothing until you turn on **Control**.
 
@@ -14,7 +21,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 - **Grid charging in planned windows.** Each window is sent at one power and stops when the battery reaches the window's target or when the window ends. When the next window starts as one ends, it carries straight on without a stop.
 - **Summer limit (optional).** Turn on `switch.<name>_summer_limit` to keep the battery from sitting full all summer: its highest level goes gradually down to 80% and back, with a full charge two to three times a month to balance the cells. Off by default.
 - **Gentle charging (optional).** Turn on `switch.<name>_gentle_charging` to spare the battery: grid charges are spread over more hours at lower power while prices are close to each other, and still run at high power when a short cheap spell makes it worth it. It costs slightly more. Off by default.
-- **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
+- **Holds the battery when that is cheaper.** When the grid costs less now than the stored energy is worth later, it sets the discharge limit to 10 W (0 A on FoxESS, 0 W on Huawei) so the house runs on the grid. It also limits discharge to a planned power where that is cheaper.
 - **Limits battery discharge while the car charges.** While an EV charger draws power, the battery is held at a 10 W discharge limit so it never feeds the car, and the plan is redone when charging starts or stops. Car charging itself is not planned: leave that to your EV integration (for example EV Smart Charging).
 - **Limits export when the export price is low.** While the export price is at or below a threshold you set (0.02 per kWh by default), export is limited to 0 W, so surplus solar isn't paid away at negative prices. When the price rises, the limit goes back to exactly what it was. This has its own switch.
 - **Charges as much as pays off, whenever that is.** There are no fixed charging hours. Every quarter the plan weighs all known prices against the use and solar it expects, so it fills up before a long expensive stretch, buys less when only a few hours are expensive, and waits for the afternoon when that is cheaper than the night.
@@ -28,7 +35,7 @@ It starts in **shadow mode**: it plans and publishes what it would do, and touch
 
 ## What you need
 
-- **An inverter integration.** For Sungrow hybrid inverters, use [Sungrow Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant), as the integration or as its older YAML package (`modbus_sungrow.yaml`). It provides the EMS mode, forced charge/discharge command, forced power, battery max discharge power and export power limit entities the Sungrow adapter writes. Any other inverter works through the generic adapter if it has a forced-charge switch or select and a max discharge power number.
+- **An inverter integration.** For Sungrow hybrid inverters, use [Sungrow Modbus](https://github.com/mkaiser/Sungrow-SHx-Inverter-Modbus-Home-Assistant), as the integration or as its older YAML package (`modbus_sungrow.yaml`). It provides the EMS mode, forced charge/discharge command, forced power, battery max discharge power and export power limit entities the Sungrow adapter writes. For FoxESS, use [FoxESS - Modbus](https://github.com/nathanmarlor/foxess_modbus). For Huawei, use [Huawei Solar](https://github.com/wlcrs/huawei_solar) with elevated permissions turned on. Any other inverter works through the generic adapter if it has a forced-charge switch or select and a max discharge power number.
 - **A price integration that publishes a price list in its attributes.** For example [Strømligning](https://github.com/MTrab/stromligning) (Denmark: buy prices with tariffs, and sell prices once "Include sale prices for surplus production" is turned on in its options). Nord Pool (`raw_today`/`raw_tomorrow`) and Energi Data Service work too.
 - **A solar forecast integration.** For example [Helios](https://github.com/ReikanYsora/Helios) (its `forecast` attribute with p10), or Solcast, Forecast.Solar or Open-Meteo Solar Forecast. A forecast is optional: without one, the plan assumes no solar.
 - **A house load power sensor.** This is consumption in W or kW, best the total with everything in it. If you have an EV charger, also give its power sensor. If the house load leaves the charger out, turn off **House load includes the EV charger**. Otherwise the main fuse limit and the learned house load are wrong.
@@ -63,7 +70,7 @@ The setup flow has five steps. Everything can be changed later under **Configure
 
 | Step | Settings |
 | --- | --- |
-| Name and inverter | Sungrow or generic adapter |
+| Inverter and name | Sungrow (default), FoxESS (beta), Huawei (beta) or another inverter |
 | Prices, solar and load | Buy price entities, sell price entities, solar forecast entities, house load, EV charger power, whether the house load includes the charger, solar power |
 | Battery | Level sensor and its scale, stored-energy sensor, battery power sensor and its direction, capacity (fixed or a sensor), reserve, max charge and discharge power, lowest grid charge power, charge and discharge efficiency |
 | Planning | Wear cost, no-discharge window, discharge window sensors (see below), main fuse, solar safety factor, house load percentile, house load while learning, EV threshold, export limit price |
@@ -76,6 +83,8 @@ Setup looks for entities that fit and fills them in. Check them before you save.
 | Setting | Where it looks |
 | --- | --- |
 | Inverter entities, battery sensors, house load and solar power | The Sungrow Modbus integration, also if you renamed the entities, or the YAML package's entity IDs. With two inverters, you pick the sensors, and the inverter entities show the standard IDs. |
+| The same for FoxESS | The FoxESS - Modbus integration, also if you renamed the entities. The reserve comes from Min SoC (On Grid). With two inverters, you pick everything; with two batteries, the level sensor. |
+| The same for Huawei | The Huawei Solar integration, also if you renamed the entities. The house load is only found with an EMMA or SDongle: otherwise pick your own sensor. With batteries on two inverters, you pick everything. |
 | House load and solar power from elsewhere | The only power sensor with a name like `house_consumption`, `home_load`, `load_power`, `pv_power` or `solar_production` |
 | Solar forecast | Helios, Solcast, or another sensor with a forecast in a supported format. One with p10 values comes first. Forecasts for several roofs are not added up, so pick those yourself. |
 | Prices | Strømligning's price including VAT and tariffs, or another sensor in a currency per kWh that lists today's prices per quarter or hour, such as Nord Pool. A name with `export`, `sell` or `production` counts as a sell price. |
@@ -172,7 +181,7 @@ Two more sensors carry the plan in a shape that is easy to use in dashboard card
 - **A chart** from midnight to the end of the plan: the buy price per quarter, coloured from cheap (green) to expensive (red), the battery level so far and the planned level (dotted), both with 0% at the reserve, and the planned grid charges (shaded). The future comes from the `steps` of `sensor.<name>_plan`; the past prices come from your own price sensor, so replace `sensor.electricity_price` with it. It needs [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card); leave the card out if you don't use it.
 - **The plan in words** from `sensor.<name>_plan_summary`: what the battery does now and next, and why, with what it did earlier today folded away.
 
-The example assumes the integration is named "Battery optimizer". With another name, replace `battery_optimizer_` with your own prefix.
+The example assumes the integration is named "Battery Optimizer", the default. With another name, replace `battery_optimizer_` with your own prefix.
 
 Large attributes (the plan's steps, decisions, windows, lines) are kept out of the recorder.
 
@@ -190,9 +199,11 @@ Each service takes an optional `config_entry_id`. Leave it empty to act on every
 
 With **Control** off, the planner does everything except write: it plans each quarter, decides when charges would start and stop, works out the discharge limit and export limit, and logs its decisions. Run it like that next to your current automations for a few days and compare. When you turn **Control** on, a charge the shadow plan is in the middle of goes out straight away. When you turn it off, a charge it started is stopped and the inverter's own discharge and export limits come back.
 
-Only let one thing drive the inverter. If your own automations also set the EMS mode, the forced charge command or the discharge and export limits, turn those off before you turn on Control, and check that the discharge and export limits hold their normal values: those are what the planner goes back to.
+Only let one thing drive the inverter. If your own automations also set the EMS or work mode, the forced charge command or the discharge and export limits, turn those off before you turn on Control, and check that the discharge and export limits hold their normal values: those are what the planner goes back to.
 
 ## Adapters
+
+The planner doesn't know which inverter you have. It decides what the battery should do, in W and %, and the adapter for your inverter turns that into what its integration takes.
 
 ### Sungrow
 
@@ -206,6 +217,45 @@ The integration's dropdowns hold short codes where the YAML package's hold text.
 | Stop | `select.battery_forced_charge_discharge` → `stop` (`Stop (default)`), `select.ems_mode` → `self_consumption` (`Self-consumption mode (default)`), forced power → 0 |
 | Discharge limit | `number.battery_max_discharge_power` → W (10 W holds the battery); then back to what it was |
 | Export limit | `number.export_power_limit` → 0 and `switch.export_power_limit` on; then both back to what they were |
+
+### FoxESS
+
+Beta. These are written through the [FoxESS - Modbus](https://github.com/nathanmarlor/foxess_modbus) entities, which setup finds for you.
+
+| Command | Writes |
+| --- | --- |
+| Start or change a grid charge | `number.force_charge_power` → kW, `select.work_mode` → `Force Charge` |
+| Stop | `select.work_mode` → `Self Use` |
+| Discharge limit | `number.max_discharge_current` → A (0 A holds the battery); then back to what it was |
+| Export limit | `number.export_power_limit` → 0, then back to what it was. Only where your model has it. |
+
+Good to know:
+
+- **Models:** the inverter needs a Work Mode select with `Force Charge`, and a Max Discharge Current number. The H1 over LAN, AIO-H3, Kuara H3 and H1-US don't have both, so they can't be controlled.
+- **The discharge limit is in A**, so it is worked out from the battery voltage when the limit changes. It can be a few percent off as the voltage moves.
+- **After a grid charge the work mode is always Self Use**, also if it was Feed-in First before.
+- **Solar during a grid charge:** on some models, Force Charge takes grid power before solar, so solar production can drop while it runs. See the integration's [supported features](https://github.com/nathanmarlor/foxess_modbus/wiki/Supported-Features).
+- **If Home Assistant stops during a charge**, the inverter goes to Back-up mode until the planner is running again.
+- **Turn off the inverter's own charge periods and mode scheduler**, so only one thing drives it.
+- **The H3 has no sensor for the total house load**, only one per phase. Add the three up in a helper (**Combine the state of several sensors**) and pick that.
+
+### Huawei
+
+Beta. Grid charges go through the actions of [Huawei Solar](https://github.com/wlcrs/huawei_solar), and its **Forcible charge** sensor shows whether they arrived.
+
+| Command | Does |
+| --- | --- |
+| Start or change a grid charge | `huawei_solar.forcible_charge` with the power in W and the time left plus 5 minutes |
+| Stop | `huawei_solar.stop_forcible_charge` |
+| Discharge limit | The battery's maximum discharging power number → W (0 W holds the battery); then back to what it was |
+
+Good to know:
+
+- **Elevated permissions** must be turned on in the Huawei Solar integration (**Reconfigure**), or it can't control the battery.
+- **If Home Assistant stops during a charge**, the inverter ends it by itself, 5 minutes after the planned end.
+- **Export isn't limited** at low prices, and the **summer limit** doesn't work: Huawei's highest battery level can't go below 90%.
+- **With an EMMA**, Huawei Solar may refuse to control the battery, because the EMMA manages it.
+- **Turn off the inverter's own charge periods**, so only one thing drives it.
 
 ### Generic
 
@@ -232,7 +282,7 @@ South of the equator it's six months later.
 
 **Balancing:** the battery's own electronics balance the cells when it is full. So 12 days after it was last full, the limit is lifted until the battery has been full for an hour, and for the rest of that day. That is two to three times a month. It waits for sun, or for a grid charge that pays off anyway: it never buys power just to balance.
 
-**How it works:** it writes the inverter's highest battery level (Sungrow's `number.battery_max_soc`), so solar charging stops there too, and the plan counts on the smaller battery. That needs Control on. When the limit doesn't apply, or you turn off the switch or Control, the inverter gets back the level it had. If you set a lower maximum in the inverter yourself, it's never raised above that.
+**How it works:** it writes the inverter's highest battery level (Sungrow's `number.battery_max_soc`, FoxESS's `number.max_soc`), so solar charging stops there too, and the plan counts on the smaller battery. That needs Control on. When the limit doesn't apply, or you turn off the switch or Control, the inverter gets back the level it had. If you set a lower maximum in the inverter yourself, it's never raised above that.
 
 **The levels you see:** Sungrow's `battery_level` counts from the inverter's lowest to its highest level, so it shows 100% when the battery is at the 80% limit. `battery_level_nominal` shows 80%. Either works as the battery level sensor: pick the scale "0% = reserve" for the first and "0% = empty" for the second.
 
@@ -254,6 +304,10 @@ Energy still stored at the end of the plan is valued at the plan's cheapest pric
 uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements_test.txt
 .venv/bin/pytest
 ```
+
+**Adding an inverter:** everything about a maker is in one file in `custom_components/sungrow_battery_optimizer/inverters/`. Write a class that extends `Adapter`, add it to `INVERTERS` in that folder's `__init__.py`, and name it in `strings.json` and `translations/en.json`.
+
+**Existing setups must keep working.** `tests/test_upgrade.py` runs setups saved by release 0.20.0 and compares the settings, entities and every command sent with what that release did. Never change the integration's domain, an adapter's key or an entity's unique ID.
 
 ## License
 

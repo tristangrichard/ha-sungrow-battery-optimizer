@@ -4,6 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "sungrow_battery_optimizer"
 NAME = "Sungrow Battery Optimizer"
+DEFAULT_TITLE = "Battery Optimizer"  # what a new planner is called, whatever the inverter
 
 # Sources
 CONF_BUY_PRICE_ENTITIES = "buy_price_entities"
@@ -46,6 +47,8 @@ CONF_EXPORT_LIMIT_BELOW = "export_limit_below_price"
 # Inverter
 CONF_ADAPTER = "adapter"
 ADAPTER_SUNGROW = "sungrow"
+ADAPTER_FOXESS = "foxess"
+ADAPTER_HUAWEI = "huawei"
 ADAPTER_GENERIC = "generic"
 CONF_EMS_MODE_ENTITY = "ems_mode_entity"
 CONF_FORCED_CMD_ENTITY = "forced_cmd_entity"
@@ -58,6 +61,10 @@ CONF_CHARGE_POWER_ENTITY = "charge_power_entity"
 CONF_EXPORT_SWITCH_ENTITY = "export_limit_switch_entity"
 CONF_EXPORT_LIMIT_ENTITY = "export_limit_entity"
 CONF_MAX_SOC_ENTITY = "max_soc_entity"
+CONF_WORK_MODE_ENTITY = "work_mode_entity"
+CONF_DISCHARGE_CURRENT_ENTITY = "max_discharge_current_entity"
+CONF_VOLTAGE_ENTITY = "battery_voltage_entity"
+CONF_CHARGE_STATUS_ENTITY = "charge_status_entity"
 
 LEVEL_SCALE_USABLE = "usable"  # 0% = reserve, 100% = full
 LEVEL_SCALE_ABSOLUTE = "absolute"  # 0% = empty, 100% = full
@@ -84,6 +91,13 @@ SUNGROW_OPTION_KEYS = {
     SUNGROW_CMD_CHARGE: "charge",
     SUNGROW_CMD_STOP: "stop",
 }
+
+FOXESS_CHARGE = "Force Charge"
+FOXESS_SELF_USE = "Self Use"
+
+HUAWEI_SOLAR = "huawei_solar"  # the Huawei Solar integration's domain
+HUAWEI_CHARGE = "forcible_charge"  # its services
+HUAWEI_STOP = "stop_forcible_charge"
 
 DEFAULTS = {
     CONF_LOAD_INCLUDES_EV: True,

@@ -3,10 +3,13 @@
     "step": {
       "user": {
         "title": "Sungrow Battery Optimizer",
-        "description": "Plans when to charge the home battery from the grid and how far to let it discharge, from electricity prices, the solar forecast and the house's own load. It starts in shadow mode: it only plans and publishes until you turn on Control.",
+        "description": "Plans when to charge the home battery from the grid and how far to let it discharge, from electricity prices, the solar forecast and the house's own load. It starts in shadow mode: it only plans and publishes until you turn on Control. Pick your inverter to start.",
         "data": {
-          "name": "Name",
-          "adapter": "Inverter"
+          "adapter": "Inverter",
+          "name": "Name"
+        },
+        "data_description": {
+          "adapter": "Beta: not tried on many inverters yet. Leave Control off for the first days, and watch the first grid charge."
         }
       },
       "sources": {
@@ -33,7 +36,7 @@
       },
       "battery": {
         "title": "Battery",
-        "description": "Sungrow sensors are filled in where they are found. Check them and the power limits.",
+        "description": "Your inverter's sensors are filled in where they are found. Check them, the capacity and the power limits.",
         "data": {
           "battery_level_entity": "Battery level",
           "battery_level_scale": "Battery level scale",
@@ -51,7 +54,7 @@
         },
         "data_description": {
           "battery_level_entity": "Charge targets are compared with this sensor.",
-          "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve).",
+          "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve). FoxESS's and Huawei's count from empty (0% = empty).",
           "battery_energy_entity": "Optional, kWh. Without it, the energy is worked out from the level and capacity.",
           "battery_power_entity": "Optional, W or kW. Needed for the savings sensors (total, today, this month, this year). Use one sensor that shows both charging and discharging, such as Sungrow's `battery_power`.",
           "battery_power_sign": "Look at the sensor while the battery covers the house: a positive number means Discharging.",
@@ -106,16 +109,24 @@
           "charge_power_entity": "Charge power",
           "export_limit_switch_entity": "Export power limit switch",
           "export_limit_entity": "Export power limit",
-          "max_soc_entity": "Highest battery level"
+          "max_soc_entity": "Highest battery level",
+          "work_mode_entity": "Work mode",
+          "max_discharge_current_entity": "Max discharge current",
+          "battery_voltage_entity": "Battery voltage",
+          "charge_status_entity": "Forcible charge status"
         },
         "data_description": {
           "charge_option": "Only for a select.",
           "idle_option": "Only for a select.",
-          "charge_power_entity": "Optional: a number in W.",
-          "max_discharge_entity": "A number in W. 10 W holds the battery.",
+          "charge_power_entity": "The power of a grid charge: a number in W, or for FoxESS in kW. Optional for other inverters.",
+          "max_discharge_entity": "A number in W. 10 W holds the battery (0 W on Huawei).",
           "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
           "export_limit_switch_entity": "Optional: turned on while export is limited.",
-          "max_soc_entity": "Optional: a number in %, where 100 is a full battery (Sungrow's max SoC). Needed for the Summer limit switch."
+          "max_soc_entity": "Optional: a number in %, where 100 is a full battery (max SoC). Needed for the Summer limit switch.",
+          "work_mode_entity": "The select with Force Charge and Self Use.",
+          "max_discharge_current_entity": "A number in A. 0 A holds the battery.",
+          "battery_voltage_entity": "Used to turn the discharge limit from W into A.",
+          "charge_status_entity": "The battery's Forcible charge sensor. It shows whether a grid charge started, and which battery to charge."
         }
       }
     },
@@ -135,7 +146,12 @@
       "window_empty": "The start and the end are the same.",
       "not_a_window": "One of these sensors doesn't hold a window like 16:00-24:00.",
       "weekday_windows_needed": "The weekend windows need the discharge windows too.",
-      "weekend_windows_needed": "Pick the weekend windows this switches on."
+      "weekend_windows_needed": "Pick the weekend windows this switches on.",
+      "no_force_charge": "This select doesn't offer Force Charge and Self Use, so the planner can't control this inverter.",
+      "not_amps": "This number must be in A.",
+      "not_volts": "This sensor must be in V.",
+      "not_charge_status": "Pick the Huawei Solar integration's Forcible charge sensor of the battery.",
+      "no_forcible_charge": "The Huawei Solar integration can't control the battery. Reconfigure it with elevated permissions turned on."
     }
   },
   "options": {
@@ -180,7 +196,7 @@
         },
         "data_description": {
           "battery_level_entity": "Charge targets are compared with this sensor.",
-          "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve).",
+          "battery_level_scale": "Sungrow's battery level counts from the reserve (0% = reserve). FoxESS's and Huawei's count from empty (0% = empty).",
           "battery_energy_entity": "Optional, kWh. Without it, the energy is worked out from the level and capacity.",
           "battery_power_entity": "Optional, W or kW. Needed for the savings sensors (total, today, this month, this year). Use one sensor that shows both charging and discharging, such as Sungrow's `battery_power`.",
           "battery_power_sign": "Look at the sensor while the battery covers the house: a positive number means Discharging.",
@@ -234,16 +250,24 @@
           "charge_power_entity": "Charge power",
           "export_limit_switch_entity": "Export power limit switch",
           "export_limit_entity": "Export power limit",
-          "max_soc_entity": "Highest battery level"
+          "max_soc_entity": "Highest battery level",
+          "work_mode_entity": "Work mode",
+          "max_discharge_current_entity": "Max discharge current",
+          "battery_voltage_entity": "Battery voltage",
+          "charge_status_entity": "Forcible charge status"
         },
         "data_description": {
           "charge_option": "Only for a select.",
           "idle_option": "Only for a select.",
-          "charge_power_entity": "Optional: a number in W.",
-          "max_discharge_entity": "A number in W. 10 W holds the battery.",
+          "charge_power_entity": "The power of a grid charge: a number in W, or for FoxESS in kW. Optional for other inverters.",
+          "max_discharge_entity": "A number in W. 10 W holds the battery (0 W on Huawei).",
           "export_limit_entity": "Optional: a number in W, set to 0 while export is limited.",
           "export_limit_switch_entity": "Optional: turned on while export is limited.",
-          "max_soc_entity": "Optional: a number in %, where 100 is a full battery (Sungrow's max SoC). Needed for the Summer limit switch."
+          "max_soc_entity": "Optional: a number in %, where 100 is a full battery (max SoC). Needed for the Summer limit switch.",
+          "work_mode_entity": "The select with Force Charge and Self Use.",
+          "max_discharge_current_entity": "A number in A. 0 A holds the battery.",
+          "battery_voltage_entity": "Used to turn the discharge limit from W into A.",
+          "charge_status_entity": "The battery's Forcible charge sensor. It shows whether a grid charge started, and which battery to charge."
         }
       }
     },
@@ -263,14 +287,21 @@
       "window_empty": "The start and the end are the same.",
       "not_a_window": "One of these sensors doesn't hold a window like 16:00-24:00.",
       "weekday_windows_needed": "The weekend windows need the discharge windows too.",
-      "weekend_windows_needed": "Pick the weekend windows this switches on."
+      "weekend_windows_needed": "Pick the weekend windows this switches on.",
+      "no_force_charge": "This select doesn't offer Force Charge and Self Use, so the planner can't control this inverter.",
+      "not_amps": "This number must be in A.",
+      "not_volts": "This sensor must be in V.",
+      "not_charge_status": "Pick the Huawei Solar integration's Forcible charge sensor of the battery.",
+      "no_forcible_charge": "The Huawei Solar integration can't control the battery. Reconfigure it with elevated permissions turned on."
     }
   },
   "selector": {
     "adapter": {
       "options": {
-        "sungrow": "Sungrow (SHx Modbus)",
-        "generic": "Generic (pick the entities)"
+        "sungrow": "Sungrow (Sungrow SHx Modbus)",
+        "foxess": "FoxESS (FoxESS - Modbus) – beta",
+        "huawei": "Huawei (Huawei Solar) – beta",
+        "generic": "Another inverter (pick the entities yourself)"
       }
     },
     "level_scale": {

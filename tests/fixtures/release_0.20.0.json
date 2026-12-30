@@ -1,0 +1,961 @@
+{
+ "sungrow": {
+  "life": {
+   "version": [
+    1,
+    7
+   ],
+   "entities": [
+    [
+     "number.sungrow_battery_optimizer_gentle_charging_minimum_power",
+     "existing_gentle_min_power"
+    ],
+    [
+     "number.sungrow_battery_optimizer_house_load_percentile",
+     "existing_load_percentile"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_current_action",
+     "existing_current_action"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_decisions_today",
+     "existing_decisions"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_discharge_limit",
+     "existing_discharge_limit"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_estimated_savings_vs_self_consumption",
+     "existing_estimated_savings"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_grid_charge_plan",
+     "existing_grid_charge_plan"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_next_charge_window",
+     "existing_next_charge_window"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_plan",
+     "existing_plan"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_plan_summary",
+     "existing_plan_summary"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_control",
+     "existing_control"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_enabled",
+     "existing_enabled"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_export_limiting_at_low_prices",
+     "existing_export_limiting"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_gentle_charging",
+     "existing_gentle_charging"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_grid_charging",
+     "existing_grid_charging"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_summer_limit",
+     "existing_summer_limit"
+    ]
+   ],
+   "sent": {
+    "shadow mode": [],
+    "control on: charge": [
+     [
+      "select.select_option",
+      "select.ems_mode",
+      "Forced mode"
+     ],
+     [
+      "select.select_option",
+      "select.battery_forced_charge_discharge",
+      "Forced charge"
+     ],
+     [
+      "number.set_value",
+      "number.battery_forced_charge_discharge_power",
+      2979
+     ],
+     [
+      "number.set_value",
+      "number.battery_max_discharge_power",
+      10
+     ]
+    ],
+    "target reached": [
+     [
+      "select.select_option",
+      "select.battery_forced_charge_discharge",
+      "Stop (default)"
+     ],
+     [
+      "select.select_option",
+      "select.ems_mode",
+      "Self-consumption mode (default)"
+     ],
+     [
+      "number.set_value",
+      "number.battery_forced_charge_discharge_power",
+      0
+     ]
+    ],
+    "car charges": [],
+    "car done": [],
+    "export price below zero": [
+     [
+      "number.set_value",
+      "number.export_power_limit",
+      0
+     ],
+     [
+      "switch.turn_on",
+      "switch.export_power_limit",
+      "on"
+     ]
+    ],
+    "control off": [
+     [
+      "number.set_value",
+      "number.battery_max_discharge_power",
+      4500
+     ],
+     [
+      "number.set_value",
+      "number.export_power_limit",
+      8000
+     ],
+     [
+      "switch.turn_off",
+      "switch.export_power_limit",
+      "off"
+     ]
+    ]
+   },
+   "state": {
+    "version": 1,
+    "minor_version": 1,
+    "key": "sungrow_battery_optimizer.existing.state",
+    "data": {
+     "enabled": true,
+     "control_enabled": true,
+     "export_limited": false,
+     "export_limit_allowed": true,
+     "decisions": [
+      {
+       "start": 1796864400000,
+       "end": null,
+       "action": "charge",
+       "reason": "charging to 100% at 2979 W",
+       "level_from": 30.0,
+       "level_to": 30.0
+      }
+     ],
+     "plan_log": [
+      {
+       "start": 1796864400000,
+       "end": null,
+       "key": "Charge from the grid to",
+       "text": "Charging to 100% (6.4 kWh, 3.0 kW): the grid price is ~1.00 EUR, much cheaper than this morning (~4.00 EUR)",
+       "fromPct": 30
+      }
+     ],
+     "grid_charging_allowed": true,
+     "gentle_charging": false,
+     "gentle_min_w": null,
+     "summer_limit": {
+      "on": false,
+      "last_full": null,
+      "since": null
+     },
+     "charge": {
+      "start": 1796864400000,
+      "end": 1796875200000,
+      "target_level": 100,
+      "power_w": 2979,
+      "max_price": 1.0
+     },
+     "originals": {
+      "number.battery_max_discharge_power": 4500
+     },
+     "discharge_schedule": null
+    }
+   },
+   "configure": {
+    "init": {
+     "buy_price_entities": [
+      "sensor.price"
+     ],
+     "sell_price_entities": [
+      "sensor.sell"
+     ],
+     "solar_forecast_entities": null,
+     "house_load_entity": "sensor.load_power",
+     "ev_power_entity": "sensor.ev_power",
+     "house_load_includes_ev": true,
+     "solar_power_entity": null
+    },
+    "battery": {
+     "battery_level_entity": "sensor.battery_level",
+     "battery_level_scale": "usable",
+     "battery_energy_entity": null,
+     "battery_power_entity": null,
+     "battery_power_sign": "discharging",
+     "capacity_kwh": 9.6,
+     "capacity_entity": null,
+     "reserve_pct": 10.0,
+     "max_charge_kw": 4.5,
+     "max_discharge_kw": 4.5,
+     "min_charge_w": 1000,
+     "charge_efficiency": 0.94,
+     "discharge_efficiency": 0.95
+    },
+    "planning": {
+     "wear_cost_per_kwh": null,
+     "no_discharge_from": null,
+     "no_discharge_to": null,
+     "discharge_window_entities": null,
+     "weekend_discharge_window_entities": null,
+     "weekend_schedule_entity": null,
+     "main_fuse_kw": null,
+     "solar_safety_factor": 0.75,
+     "load_percentile": 60,
+     "fallback_load_kw": 1.0,
+     "ev_threshold_w": 10,
+     "export_limit_below_price": 0.02
+    },
+    "inverter": {
+     "ems_mode_entity": "select.ems_mode",
+     "forced_cmd_entity": "select.battery_forced_charge_discharge",
+     "forced_power_entity": "number.battery_forced_charge_discharge_power",
+     "max_discharge_entity": "number.battery_max_discharge_power",
+     "export_limit_switch_entity": "switch.export_power_limit",
+     "export_limit_entity": "number.export_power_limit",
+     "max_soc_entity": "number.battery_max_soc"
+    }
+   },
+   "options": {
+    "buy_price_entities": [
+     "sensor.price"
+    ],
+    "sell_price_entities": [
+     "sensor.sell"
+    ],
+    "house_load_entity": "sensor.load_power",
+    "house_load_includes_ev": true,
+    "ev_power_entity": "sensor.ev_power",
+    "battery_level_entity": "sensor.battery_level",
+    "battery_level_scale": "usable",
+    "battery_power_sign": "discharging",
+    "capacity_kwh": 9.6,
+    "reserve_pct": 10.0,
+    "max_charge_kw": 4.5,
+    "max_discharge_kw": 4.5,
+    "min_charge_w": 1000,
+    "charge_efficiency": 0.94,
+    "discharge_efficiency": 0.95,
+    "solar_safety_factor": 0.75,
+    "load_percentile": 60,
+    "fallback_load_kw": 1.0,
+    "ev_threshold_w": 10,
+    "export_limit_below_price": 0.02,
+    "max_soc_entity": "number.battery_max_soc",
+    "max_discharge_entity": "number.battery_max_discharge_power",
+    "export_limit_switch_entity": "switch.export_power_limit",
+    "export_limit_entity": "number.export_power_limit",
+    "adapter": "sungrow",
+    "ems_mode_entity": "select.ems_mode",
+    "forced_cmd_entity": "select.battery_forced_charge_discharge",
+    "forced_power_entity": "number.battery_forced_charge_discharge_power"
+   }
+  },
+  "restart": {
+   "after the restart": [
+    [
+     "select.select_option",
+     "select.ems_mode",
+     "Forced mode"
+    ],
+    [
+     "select.select_option",
+     "select.battery_forced_charge_discharge",
+     "Forced charge"
+    ],
+    [
+     "number.set_value",
+     "number.battery_forced_charge_discharge_power",
+     2979
+    ],
+    [
+     "number.set_value",
+     "number.battery_max_discharge_power",
+     10
+    ]
+   ],
+   "removed": [
+    [
+     "select.select_option",
+     "select.battery_forced_charge_discharge",
+     "Stop (default)"
+    ],
+    [
+     "select.select_option",
+     "select.ems_mode",
+     "Self-consumption mode (default)"
+    ],
+    [
+     "number.set_value",
+     "number.battery_forced_charge_discharge_power",
+     0
+    ],
+    [
+     "number.set_value",
+     "number.battery_max_discharge_power",
+     4500
+    ]
+   ]
+  }
+ },
+ "generic": {
+  "life": {
+   "version": [
+    1,
+    7
+   ],
+   "entities": [
+    [
+     "number.sungrow_battery_optimizer_gentle_charging_minimum_power",
+     "existing_gentle_min_power"
+    ],
+    [
+     "number.sungrow_battery_optimizer_house_load_percentile",
+     "existing_load_percentile"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_current_action",
+     "existing_current_action"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_decisions_today",
+     "existing_decisions"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_discharge_limit",
+     "existing_discharge_limit"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_estimated_savings_vs_self_consumption",
+     "existing_estimated_savings"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_grid_charge_plan",
+     "existing_grid_charge_plan"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_next_charge_window",
+     "existing_next_charge_window"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_plan",
+     "existing_plan"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_plan_summary",
+     "existing_plan_summary"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_control",
+     "existing_control"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_enabled",
+     "existing_enabled"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_export_limiting_at_low_prices",
+     "existing_export_limiting"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_gentle_charging",
+     "existing_gentle_charging"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_grid_charging",
+     "existing_grid_charging"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_summer_limit",
+     "existing_summer_limit"
+    ]
+   ],
+   "sent": {
+    "shadow mode": [],
+    "control on: charge": [
+     [
+      "number.set_value",
+      "number.battery_forced_charge_discharge_power",
+      2979
+     ],
+     [
+      "select.select_option",
+      "select.mode",
+      "Charge"
+     ],
+     [
+      "number.set_value",
+      "number.battery_max_discharge_power",
+      10
+     ]
+    ],
+    "target reached": [
+     [
+      "select.select_option",
+      "select.mode",
+      "Auto"
+     ]
+    ],
+    "car charges": [],
+    "car done": [],
+    "export price below zero": [
+     [
+      "number.set_value",
+      "number.export_power_limit",
+      0
+     ],
+     [
+      "switch.turn_on",
+      "switch.export_power_limit",
+      "on"
+     ]
+    ],
+    "control off": [
+     [
+      "number.set_value",
+      "number.battery_max_discharge_power",
+      4500
+     ],
+     [
+      "number.set_value",
+      "number.export_power_limit",
+      8000
+     ],
+     [
+      "switch.turn_off",
+      "switch.export_power_limit",
+      "off"
+     ]
+    ]
+   },
+   "state": {
+    "version": 1,
+    "minor_version": 1,
+    "key": "sungrow_battery_optimizer.existing.state",
+    "data": {
+     "enabled": true,
+     "control_enabled": true,
+     "export_limited": false,
+     "export_limit_allowed": true,
+     "decisions": [
+      {
+       "start": 1796864400000,
+       "end": null,
+       "action": "charge",
+       "reason": "charging to 100% at 2979 W",
+       "level_from": 30.0,
+       "level_to": 30.0
+      }
+     ],
+     "plan_log": [
+      {
+       "start": 1796864400000,
+       "end": null,
+       "key": "Charge from the grid to",
+       "text": "Charging to 100% (6.4 kWh, 3.0 kW): the grid price is ~1.00 EUR, much cheaper than this morning (~4.00 EUR)",
+       "fromPct": 30
+      }
+     ],
+     "grid_charging_allowed": true,
+     "gentle_charging": false,
+     "gentle_min_w": null,
+     "summer_limit": {
+      "on": false,
+      "last_full": null,
+      "since": null
+     },
+     "charge": {
+      "start": 1796864400000,
+      "end": 1796875200000,
+      "target_level": 100,
+      "power_w": 2979,
+      "max_price": 1.0
+     },
+     "originals": {
+      "number.battery_max_discharge_power": 4500
+     },
+     "discharge_schedule": null
+    }
+   },
+   "configure": {
+    "init": {
+     "buy_price_entities": [
+      "sensor.price"
+     ],
+     "sell_price_entities": [
+      "sensor.sell"
+     ],
+     "solar_forecast_entities": null,
+     "house_load_entity": "sensor.load_power",
+     "ev_power_entity": "sensor.ev_power",
+     "house_load_includes_ev": true,
+     "solar_power_entity": null
+    },
+    "battery": {
+     "battery_level_entity": "sensor.battery_level",
+     "battery_level_scale": "usable",
+     "battery_energy_entity": null,
+     "battery_power_entity": null,
+     "battery_power_sign": "discharging",
+     "capacity_kwh": 9.6,
+     "capacity_entity": null,
+     "reserve_pct": 10.0,
+     "max_charge_kw": 4.5,
+     "max_discharge_kw": 4.5,
+     "min_charge_w": 1000,
+     "charge_efficiency": 0.94,
+     "discharge_efficiency": 0.95
+    },
+    "planning": {
+     "wear_cost_per_kwh": null,
+     "no_discharge_from": null,
+     "no_discharge_to": null,
+     "discharge_window_entities": null,
+     "weekend_discharge_window_entities": null,
+     "weekend_schedule_entity": null,
+     "main_fuse_kw": null,
+     "solar_safety_factor": 0.75,
+     "load_percentile": 60,
+     "fallback_load_kw": 1.0,
+     "ev_threshold_w": 10,
+     "export_limit_below_price": 0.02
+    },
+    "inverter": {
+     "charge_entity": "select.mode",
+     "charge_option": "Charge",
+     "idle_option": "Auto",
+     "charge_power_entity": "number.battery_forced_charge_discharge_power",
+     "max_discharge_entity": "number.battery_max_discharge_power",
+     "export_limit_entity": "number.export_power_limit",
+     "export_limit_switch_entity": "switch.export_power_limit",
+     "max_soc_entity": "number.battery_max_soc"
+    }
+   },
+   "options": {
+    "buy_price_entities": [
+     "sensor.price"
+    ],
+    "sell_price_entities": [
+     "sensor.sell"
+    ],
+    "house_load_entity": "sensor.load_power",
+    "house_load_includes_ev": true,
+    "ev_power_entity": "sensor.ev_power",
+    "battery_level_entity": "sensor.battery_level",
+    "battery_level_scale": "usable",
+    "battery_power_sign": "discharging",
+    "capacity_kwh": 9.6,
+    "reserve_pct": 10.0,
+    "max_charge_kw": 4.5,
+    "max_discharge_kw": 4.5,
+    "min_charge_w": 1000,
+    "charge_efficiency": 0.94,
+    "discharge_efficiency": 0.95,
+    "solar_safety_factor": 0.75,
+    "load_percentile": 60,
+    "fallback_load_kw": 1.0,
+    "ev_threshold_w": 10,
+    "export_limit_below_price": 0.02,
+    "max_soc_entity": "number.battery_max_soc",
+    "max_discharge_entity": "number.battery_max_discharge_power",
+    "export_limit_switch_entity": "switch.export_power_limit",
+    "export_limit_entity": "number.export_power_limit",
+    "adapter": "generic",
+    "charge_entity": "select.mode",
+    "charge_option": "Charge",
+    "idle_option": "Auto",
+    "charge_power_entity": "number.battery_forced_charge_discharge_power"
+   }
+  },
+  "restart": {
+   "after the restart": [
+    [
+     "number.set_value",
+     "number.battery_forced_charge_discharge_power",
+     2979
+    ],
+    [
+     "select.select_option",
+     "select.mode",
+     "Charge"
+    ],
+    [
+     "number.set_value",
+     "number.battery_max_discharge_power",
+     10
+    ]
+   ],
+   "removed": [
+    [
+     "select.select_option",
+     "select.mode",
+     "Auto"
+    ],
+    [
+     "number.set_value",
+     "number.battery_max_discharge_power",
+     4500
+    ]
+   ]
+  }
+ },
+ "sungrow_integration": {
+  "life": {
+   "version": [
+    1,
+    7
+   ],
+   "entities": [
+    [
+     "number.sungrow_battery_optimizer_gentle_charging_minimum_power",
+     "existing_gentle_min_power"
+    ],
+    [
+     "number.sungrow_battery_optimizer_house_load_percentile",
+     "existing_load_percentile"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_current_action",
+     "existing_current_action"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_decisions_today",
+     "existing_decisions"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_discharge_limit",
+     "existing_discharge_limit"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_estimated_savings_vs_self_consumption",
+     "existing_estimated_savings"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_grid_charge_plan",
+     "existing_grid_charge_plan"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_next_charge_window",
+     "existing_next_charge_window"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_plan",
+     "existing_plan"
+    ],
+    [
+     "sensor.sungrow_battery_optimizer_plan_summary",
+     "existing_plan_summary"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_control",
+     "existing_control"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_enabled",
+     "existing_enabled"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_export_limiting_at_low_prices",
+     "existing_export_limiting"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_gentle_charging",
+     "existing_gentle_charging"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_grid_charging",
+     "existing_grid_charging"
+    ],
+    [
+     "switch.sungrow_battery_optimizer_summer_limit",
+     "existing_summer_limit"
+    ]
+   ],
+   "sent": {
+    "shadow mode": [],
+    "control on: charge": [
+     [
+      "select.select_option",
+      "select.ems_mode",
+      "forced"
+     ],
+     [
+      "select.select_option",
+      "select.battery_forced_charge_discharge",
+      "charge"
+     ],
+     [
+      "number.set_value",
+      "number.battery_forced_charge_discharge_power",
+      2979
+     ],
+     [
+      "number.set_value",
+      "number.battery_max_discharge_power",
+      10
+     ]
+    ],
+    "target reached": [
+     [
+      "select.select_option",
+      "select.battery_forced_charge_discharge",
+      "stop"
+     ],
+     [
+      "select.select_option",
+      "select.ems_mode",
+      "self_consumption"
+     ],
+     [
+      "number.set_value",
+      "number.battery_forced_charge_discharge_power",
+      0
+     ]
+    ],
+    "car charges": [],
+    "car done": [],
+    "export price below zero": [
+     [
+      "number.set_value",
+      "number.export_power_limit",
+      0
+     ],
+     [
+      "switch.turn_on",
+      "switch.export_power_limit",
+      "on"
+     ]
+    ],
+    "control off": [
+     [
+      "number.set_value",
+      "number.battery_max_discharge_power",
+      4500
+     ],
+     [
+      "number.set_value",
+      "number.export_power_limit",
+      8000
+     ],
+     [
+      "switch.turn_off",
+      "switch.export_power_limit",
+      "off"
+     ]
+    ]
+   },
+   "state": {
+    "version": 1,
+    "minor_version": 1,
+    "key": "sungrow_battery_optimizer.existing.state",
+    "data": {
+     "enabled": true,
+     "control_enabled": true,
+     "export_limited": false,
+     "export_limit_allowed": true,
+     "decisions": [
+      {
+       "start": 1796864400000,
+       "end": null,
+       "action": "charge",
+       "reason": "charging to 100% at 2979 W",
+       "level_from": 30.0,
+       "level_to": 30.0
+      }
+     ],
+     "plan_log": [
+      {
+       "start": 1796864400000,
+       "end": null,
+       "key": "Charge from the grid to",
+       "text": "Charging to 100% (6.4 kWh, 3.0 kW): the grid price is ~1.00 EUR, much cheaper than this morning (~4.00 EUR)",
+       "fromPct": 30
+      }
+     ],
+     "grid_charging_allowed": true,
+     "gentle_charging": false,
+     "gentle_min_w": null,
+     "summer_limit": {
+      "on": false,
+      "last_full": null,
+      "since": null
+     },
+     "charge": {
+      "start": 1796864400000,
+      "end": 1796875200000,
+      "target_level": 100,
+      "power_w": 2979,
+      "max_price": 1.0
+     },
+     "originals": {
+      "number.battery_max_discharge_power": 4500
+     },
+     "discharge_schedule": null
+    }
+   },
+   "configure": {
+    "init": {
+     "buy_price_entities": [
+      "sensor.price"
+     ],
+     "sell_price_entities": [
+      "sensor.sell"
+     ],
+     "solar_forecast_entities": null,
+     "house_load_entity": "sensor.load_power",
+     "ev_power_entity": "sensor.ev_power",
+     "house_load_includes_ev": true,
+     "solar_power_entity": null
+    },
+    "battery": {
+     "battery_level_entity": "sensor.battery_level",
+     "battery_level_scale": "usable",
+     "battery_energy_entity": null,
+     "battery_power_entity": null,
+     "battery_power_sign": "discharging",
+     "capacity_kwh": 9.6,
+     "capacity_entity": null,
+     "reserve_pct": 10.0,
+     "max_charge_kw": 4.5,
+     "max_discharge_kw": 4.5,
+     "min_charge_w": 1000,
+     "charge_efficiency": 0.94,
+     "discharge_efficiency": 0.95
+    },
+    "planning": {
+     "wear_cost_per_kwh": null,
+     "no_discharge_from": null,
+     "no_discharge_to": null,
+     "discharge_window_entities": null,
+     "weekend_discharge_window_entities": null,
+     "weekend_schedule_entity": null,
+     "main_fuse_kw": null,
+     "solar_safety_factor": 0.75,
+     "load_percentile": 60,
+     "fallback_load_kw": 1.0,
+     "ev_threshold_w": 10,
+     "export_limit_below_price": 0.02
+    },
+    "inverter": {
+     "ems_mode_entity": "select.ems_mode",
+     "forced_cmd_entity": "select.battery_forced_charge_discharge",
+     "forced_power_entity": "number.battery_forced_charge_discharge_power",
+     "max_discharge_entity": "number.battery_max_discharge_power",
+     "export_limit_switch_entity": "switch.export_power_limit",
+     "export_limit_entity": "number.export_power_limit",
+     "max_soc_entity": "number.battery_max_soc"
+    }
+   },
+   "options": {
+    "buy_price_entities": [
+     "sensor.price"
+    ],
+    "sell_price_entities": [
+     "sensor.sell"
+    ],
+    "house_load_entity": "sensor.load_power",
+    "house_load_includes_ev": true,
+    "ev_power_entity": "sensor.ev_power",
+    "battery_level_entity": "sensor.battery_level",
+    "battery_level_scale": "usable",
+    "battery_power_sign": "discharging",
+    "capacity_kwh": 9.6,
+    "reserve_pct": 10.0,
+    "max_charge_kw": 4.5,
+    "max_discharge_kw": 4.5,
+    "min_charge_w": 1000,
+    "charge_efficiency": 0.94,
+    "discharge_efficiency": 0.95,
+    "solar_safety_factor": 0.75,
+    "load_percentile": 60,
+    "fallback_load_kw": 1.0,
+    "ev_threshold_w": 10,
+    "export_limit_below_price": 0.02,
+    "max_soc_entity": "number.battery_max_soc",
+    "max_discharge_entity": "number.battery_max_discharge_power",
+    "export_limit_switch_entity": "switch.export_power_limit",
+    "export_limit_entity": "number.export_power_limit",
+    "adapter": "sungrow",
+    "ems_mode_entity": "select.ems_mode",
+    "forced_cmd_entity": "select.battery_forced_charge_discharge",
+    "forced_power_entity": "number.battery_forced_charge_discharge_power"
+   }
+  },
+  "restart": {
+   "after the restart": [
+    [
+     "select.select_option",
+     "select.ems_mode",
+     "forced"
+    ],
+    [
+     "select.select_option",
+     "select.battery_forced_charge_discharge",
+     "charge"
+    ],
+    [
+     "number.set_value",
+     "number.battery_forced_charge_discharge_power",
+     2979
+    ],
+    [
+     "number.set_value",
+     "number.battery_max_discharge_power",
+     10
+    ]
+   ],
+   "removed": [
+    [
+     "select.select_option",
+     "select.battery_forced_charge_discharge",
+     "stop"
+    ],
+    [
+     "select.select_option",
+     "select.ems_mode",
+     "self_consumption"
+    ],
+    [
+     "number.set_value",
+     "number.battery_forced_charge_discharge_power",
+     0
+    ],
+    [
+     "number.set_value",
+     "number.battery_max_discharge_power",
+     4500
+    ]
+   ]
+  }
+ }
+}

@@ -783,7 +783,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             _LOGGER.info("Grid charge %s: %s", decision.command, decision.reason)
         if self.snapshot.control_enabled:
             # Asked for on every run; the writer never re-sends a confirmed value.
-            if self.charge_w:
+            if self.charge and self.charge_w:
+                self.adapter.charge_end = self.charge.end
                 self.adapter.want(self.adapter.charge_writes(self.charge_w))
             elif self.charge or decision.command == "stop":
                 self.adapter.want(self.adapter.stop_writes())

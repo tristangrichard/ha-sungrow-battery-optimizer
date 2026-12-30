@@ -12,36 +12,27 @@ from homeassistant.helpers import selector as sel
 import voluptuous as vol
 
 from .const import (
-    ADAPTER_GENERIC,
     ADAPTER_SUNGROW,
     CONF_ADAPTER,
     CONF_BUY_PRICE_ENTITIES,
     CONF_CAPACITY_ENTITY,
     CONF_CAPACITY_KWH,
     CONF_CHARGE_EFFICIENCY,
-    CONF_CHARGE_ENTITY,
-    CONF_CHARGE_OPTION,
-    CONF_CHARGE_POWER_ENTITY,
     CONF_DISCHARGE_EFFICIENCY,
     CONF_DISCHARGE_WINDOWS,
     CONF_ENERGY_ENTITY,
     CONF_EV_POWER_ENTITY,
     CONF_EV_THRESHOLD_W,
     CONF_EXPORT_LIMIT_BELOW,
-    CONF_EXPORT_LIMIT_ENTITY,
-    CONF_EXPORT_SWITCH_ENTITY,
     CONF_FALLBACK_LOAD_KW,
     CONF_HOUSE_LOAD_ENTITY,
-    CONF_IDLE_OPTION,
     CONF_LEVEL_ENTITY,
     CONF_LEVEL_SCALE,
     CONF_LOAD_INCLUDES_EV,
     CONF_LOAD_PERCENTILE,
     CONF_MAIN_FUSE_KW,
     CONF_MAX_CHARGE_KW,
-    CONF_MAX_DISCHARGE_ENTITY,
     CONF_MAX_DISCHARGE_KW,
-    CONF_MAX_SOC_ENTITY,
     CONF_MIN_CHARGE_W,
     CONF_NO_DISCHARGE_FROM,
     CONF_NO_DISCHARGE_TO,
@@ -55,29 +46,20 @@ from .const import (
     CONF_WEAR_COST,
     CONF_WEEKEND_SCHEDULE,
     CONF_WEEKEND_WINDOWS,
-    DEFAULTS,
+    DEFAULT_TITLE,
     DOMAIN,
     LEVEL_SCALE_ABSOLUTE,
     LEVEL_SCALE_USABLE,
-    NAME,
     POWER_SIGN_CHARGING,
     POWER_SIGN_DISCHARGING,
-    SUNGROW_DEFAULTS,
 )
 from .discovery import find_battery, find_controls, find_sources, find_windows
+from .inverters import INVERTERS, adapter_class
+from .inverters.forms import entity_field, optional, required, unit_of
 from .planner import parse_window
 from .sources import merge_prices
 
 PRICE_DOMAINS = ["sensor", "binary_sensor"]
-
-
-def _entity(
-    domain: str | list[str] = "sensor", multiple: bool = False, device_class: str | None = None
-) -> sel.EntitySelector:
-    cfg = sel.EntitySelectorConfig(domain=domain, multiple=multiple)
-    if device_class:
-        cfg = sel.EntitySelectorConfig(domain=domain, multiple=multiple, device_class=device_class)
-    return sel.EntitySelector(cfg)
 
 
 def _number(lo: float, hi: float, step: float, unit: str | None = None) -> sel.NumberSelector:
@@ -89,29 +71,17 @@ def _number(lo: float, hi: float, step: float, unit: str | None = None) -> sel.N
     return sel.NumberSelector(cfg)
 
 
-def _req(key: str, cur: Mapping[str, Any]) -> vol.Required:
-    default = cur.get(key, DEFAULTS.get(key))
-    return vol.Required(key, default=default) if default is not None else vol.Required(key)
-
-
-def _opt(key: str, cur: Mapping[str, Any]) -> vol.Optional:
-    value = cur.get(key)
-    return (
-        vol.Optional(key, description={"suggested_value": value}) if value not in (None, "", []) else vol.Optional(key)
-    )
-
-
 def sources_schema(cur: Mapping[str, Any]) -> vol.Schema:
     """Prices, solar and house load."""
     return vol.Schema(
         {
-            _req(CONF_BUY_PRICE_ENTITIES, cur): _entity(PRICE_DOMAINS, multiple=True),
-            _opt(CONF_SELL_PRICE_ENTITIES, cur): _entity(PRICE_DOMAINS, multiple=True),
-            _opt(CONF_SOLAR_FORECAST_ENTITIES, cur): _entity("sensor", multiple=True),
-            _req(CONF_HOUSE_LOAD_ENTITY, cur): _entity("sensor", device_class="power"),
-            _opt(CONF_EV_POWER_ENTITY, cur): _entity("sensor", device_class="power"),
-            _req(CONF_LOAD_INCLUDES_EV, cur): sel.BooleanSelector(),
-            _opt(CONF_SOLAR_POWER_ENTITY, cur): _entity("sensor", device_class="power"),
+            required(CONF_BUY_PRICE_ENTITIES, cur): entity_field(PRICE_DOMAINS, multiple=True),
+            optional(CONF_SELL_PRICE_ENTITIES, cur): entity_field(PRICE_DOMAINS, multiple=True),
+            optional(CONF_SOLAR_FORECAST_ENTITIES, cur): entity_field("sensor", multiple=True),
+            required(CONF_HOUSE_LOAD_ENTITY, cur): entity_field("sensor", device_class="power"),
+            optional(CONF_EV_POWER_ENTITY, cur): entity_field("sensor", device_class="power"),
+            required(CONF_LOAD_INCLUDES_EV, cur): sel.BooleanSelector(),
+            optional(CONF_SOLAR_POWER_ENTITY, cur): entity_field("sensor", device_class="power"),
         }
     )
 
@@ -120,27 +90,27 @@ def battery_schema(cur: Mapping[str, Any]) -> vol.Schema:
     """The battery."""
     return vol.Schema(
         {
-            _req(CONF_LEVEL_ENTITY, cur): _entity("sensor"),
-            _req(CONF_LEVEL_SCALE, cur): sel.SelectSelector(
+            required(CONF_LEVEL_ENTITY, cur): entity_field("sensor"),
+            required(CONF_LEVEL_SCALE, cur): sel.SelectSelector(
                 sel.SelectSelectorConfig(
                     options=[LEVEL_SCALE_ABSOLUTE, LEVEL_SCALE_USABLE], translation_key="level_scale"
                 )
             ),
-            _opt(CONF_ENERGY_ENTITY, cur): _entity("sensor"),
-            _opt(CONF_POWER_ENTITY, cur): _entity("sensor", device_class="power"),
-            _req(CONF_POWER_SIGN, cur): sel.SelectSelector(
+            optional(CONF_ENERGY_ENTITY, cur): entity_field("sensor"),
+            optional(CONF_POWER_ENTITY, cur): entity_field("sensor", device_class="power"),
+            required(CONF_POWER_SIGN, cur): sel.SelectSelector(
                 sel.SelectSelectorConfig(
                     options=[POWER_SIGN_DISCHARGING, POWER_SIGN_CHARGING], translation_key="power_sign"
                 )
             ),
-            _req(CONF_CAPACITY_KWH, cur): _number(0.5, 1000, 0.1, "kWh"),
-            _opt(CONF_CAPACITY_ENTITY, cur): _entity("sensor"),
-            _req(CONF_RESERVE_PCT, cur): _number(0, 90, 1, "%"),
-            _req(CONF_MAX_CHARGE_KW, cur): _number(0.1, 100, 0.1, "kW"),
-            _req(CONF_MAX_DISCHARGE_KW, cur): _number(0.1, 100, 0.1, "kW"),
-            _req(CONF_MIN_CHARGE_W, cur): _number(0, 100000, 10, "W"),
-            _req(CONF_CHARGE_EFFICIENCY, cur): _number(0.5, 1, 0.01),
-            _req(CONF_DISCHARGE_EFFICIENCY, cur): _number(0.5, 1, 0.01),
+            required(CONF_CAPACITY_KWH, cur): _number(0.5, 1000, 0.1, "kWh"),
+            optional(CONF_CAPACITY_ENTITY, cur): entity_field("sensor"),
+            required(CONF_RESERVE_PCT, cur): _number(0, 90, 1, "%"),
+            required(CONF_MAX_CHARGE_KW, cur): _number(0.1, 100, 0.1, "kW"),
+            required(CONF_MAX_DISCHARGE_KW, cur): _number(0.1, 100, 0.1, "kW"),
+            required(CONF_MIN_CHARGE_W, cur): _number(0, 100000, 10, "W"),
+            required(CONF_CHARGE_EFFICIENCY, cur): _number(0.5, 1, 0.01),
+            required(CONF_DISCHARGE_EFFICIENCY, cur): _number(0.5, 1, 0.01),
         }
     )
 
@@ -149,52 +119,31 @@ def planning_schema(cur: Mapping[str, Any], *, typed_hours: bool = True) -> vol.
     """How to plan."""
     return vol.Schema(
         {
-            _opt(CONF_WEAR_COST, cur): _number(0, 100, 0.001),
+            optional(CONF_WEAR_COST, cur): _number(0, 100, 0.001),
             **(
                 {
-                    _opt(CONF_NO_DISCHARGE_FROM, cur): sel.TimeSelector(),
-                    _opt(CONF_NO_DISCHARGE_TO, cur): sel.TimeSelector(),
+                    optional(CONF_NO_DISCHARGE_FROM, cur): sel.TimeSelector(),
+                    optional(CONF_NO_DISCHARGE_TO, cur): sel.TimeSelector(),
                 }
                 if typed_hours
                 else {}
             ),
-            _opt(CONF_DISCHARGE_WINDOWS, cur): _entity("sensor", multiple=True),
-            _opt(CONF_WEEKEND_WINDOWS, cur): _entity("sensor", multiple=True),
-            _opt(CONF_WEEKEND_SCHEDULE, cur): _entity(["binary_sensor", "switch", "input_boolean"]),
-            _opt(CONF_MAIN_FUSE_KW, cur): _number(0, 1000, 0.01, "kW"),
-            _req(CONF_SOLAR_SAFETY_FACTOR, cur): _number(0, 1.5, 0.05),
-            _req(CONF_LOAD_PERCENTILE, cur): _number(0, 100, 1, "%"),
-            _req(CONF_FALLBACK_LOAD_KW, cur): _number(0, 50, 0.1, "kW"),
-            _req(CONF_EV_THRESHOLD_W, cur): _number(0, 10000, 1, "W"),
-            _req(CONF_EXPORT_LIMIT_BELOW, cur): _number(-100, 100, 0.001),
+            optional(CONF_DISCHARGE_WINDOWS, cur): entity_field("sensor", multiple=True),
+            optional(CONF_WEEKEND_WINDOWS, cur): entity_field("sensor", multiple=True),
+            optional(CONF_WEEKEND_SCHEDULE, cur): entity_field(["binary_sensor", "switch", "input_boolean"]),
+            optional(CONF_MAIN_FUSE_KW, cur): _number(0, 1000, 0.01, "kW"),
+            required(CONF_SOLAR_SAFETY_FACTOR, cur): _number(0, 1.5, 0.05),
+            required(CONF_LOAD_PERCENTILE, cur): _number(0, 100, 1, "%"),
+            required(CONF_FALLBACK_LOAD_KW, cur): _number(0, 50, 0.1, "kW"),
+            required(CONF_EV_THRESHOLD_W, cur): _number(0, 10000, 1, "W"),
+            required(CONF_EXPORT_LIMIT_BELOW, cur): _number(-100, 100, 0.001),
         }
     )
 
 
 def inverter_schema(cur: Mapping[str, Any]) -> vol.Schema:
     """The inverter's entities."""
-    if cur.get(CONF_ADAPTER, ADAPTER_SUNGROW) == ADAPTER_SUNGROW:
-        return vol.Schema(
-            {
-                **{
-                    vol.Required(k, default=cur.get(k, SUNGROW_DEFAULTS[k])): _entity(_domain_of(SUNGROW_DEFAULTS[k]))
-                    for k in SUNGROW_DEFAULTS
-                },
-                _opt(CONF_MAX_SOC_ENTITY, cur): _entity("number"),
-            }
-        )
-    return vol.Schema(
-        {
-            _req(CONF_CHARGE_ENTITY, cur): _entity(["switch", "input_boolean", "select", "input_select"]),
-            _opt(CONF_CHARGE_OPTION, cur): sel.TextSelector(),
-            _opt(CONF_IDLE_OPTION, cur): sel.TextSelector(),
-            _opt(CONF_CHARGE_POWER_ENTITY, cur): _entity(["number", "input_number"]),
-            _req(CONF_MAX_DISCHARGE_ENTITY, cur): _entity(["number", "input_number"]),
-            _opt(CONF_EXPORT_LIMIT_ENTITY, cur): _entity(["number", "input_number"]),
-            _opt(CONF_EXPORT_SWITCH_ENTITY, cur): _entity(["switch", "input_boolean"]),
-            _opt(CONF_MAX_SOC_ENTITY, cur): _entity(["number", "input_number"]),
-        }
-    )
+    return vol.Schema(adapter_class(cur.get(CONF_ADAPTER)).fields(cur))
 
 
 def _found_windows(hass: HomeAssistant, cur: Mapping[str, Any]) -> dict[str, Any]:
@@ -218,41 +167,6 @@ def _drop_typed_hours(data: dict[str, Any]) -> None:
         data.pop(CONF_NO_DISCHARGE_TO, None)
 
 
-INVERTER_ENTITY_KEYS = (
-    CONF_CHARGE_ENTITY,
-    CONF_CHARGE_POWER_ENTITY,
-    CONF_MAX_DISCHARGE_ENTITY,
-    CONF_EXPORT_LIMIT_ENTITY,
-    CONF_EXPORT_SWITCH_ENTITY,
-    CONF_MAX_SOC_ENTITY,
-)
-
-
-def _options_of(hass: HomeAssistant, entity_id: str) -> list[str] | None:
-    state = hass.states.get(entity_id)
-    options = state.attributes.get("options") if state else None
-    return [str(o) for o in options] if isinstance(options, list) else None
-
-
-def _check_option_pair(
-    hass: HomeAssistant, entity_id: str | None, on: str | None, off: str | None, on_key: str, needed: str
-) -> dict[str, str]:
-    """A select's two options: both given, different, and offered by the select."""
-    if not entity_id or _domain_of(entity_id) not in ("select", "input_select"):
-        return {}
-    if not (on and off):
-        return {on_key: needed}
-    if on == off:
-        return {on_key: "options_same"}
-    if (offered := _options_of(hass, entity_id)) is not None and (on not in offered or off not in offered):
-        return {on_key: "option_unknown"}
-    return {}
-
-
-def _domain_of(entity_id: str) -> str:
-    return entity_id.split(".", 1)[0]
-
-
 def _check_sources(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
     attrs = [s.attributes if (s := hass.states.get(e)) else None for e in data.get(CONF_BUY_PRICE_ENTITIES, [])]
     if not merge_prices(attrs):
@@ -273,20 +187,15 @@ def _state_number(hass: HomeAssistant, entity_id: str | None) -> float | None:
         return None  # unavailable or unknown for now: nothing to check
 
 
-def _unit(hass: HomeAssistant, entity_id: str | None) -> str | None:
-    state = hass.states.get(entity_id) if entity_id else None
-    return state.attributes.get("unit_of_measurement") if state else None
-
-
 def _check_battery(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
     for key in (CONF_LEVEL_ENTITY, CONF_ENERGY_ENTITY, CONF_POWER_ENTITY, CONF_CAPACITY_ENTITY):
         if data.get(key) and hass.states.get(data[key]) is None:
             return {key: "entity_not_found"}
     level = _state_number(hass, data[CONF_LEVEL_ENTITY])
-    if _unit(hass, data[CONF_LEVEL_ENTITY]) not in (None, "%") or (level is not None and not 0 <= level <= 100):
+    if unit_of(hass, data[CONF_LEVEL_ENTITY]) not in (None, "%") or (level is not None and not 0 <= level <= 100):
         return {CONF_LEVEL_ENTITY: "level_not_percent"}
     for key in (CONF_ENERGY_ENTITY, CONF_CAPACITY_ENTITY):
-        if data.get(key) and _unit(hass, data[key]) not in (None, "kWh", "Wh"):
+        if data.get(key) and unit_of(hass, data[key]) not in (None, "kWh", "Wh"):
             return {key: "energy_unit"}
         if data.get(key) and (v := _state_number(hass, data[key])) is not None and v < 0:
             return {key: "negative_value"}
@@ -323,19 +232,12 @@ def _check_planning(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, s
     return _check_windows(hass, data)
 
 
-def _check_inverter(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, str]:
-    keys = [k for k in (*SUNGROW_DEFAULTS, *INVERTER_ENTITY_KEYS) if data.get(k)]
-    for key in keys:
-        if hass.states.get(data[key]) is None:
+def _check_inverter(hass: HomeAssistant, adapter: str | None, data: Mapping[str, Any]) -> dict[str, str]:
+    inverter = adapter_class(adapter)
+    for key in inverter.entity_keys:
+        if data.get(key) and hass.states.get(data[key]) is None:
             return {key: "entity_not_found"}
-    return _check_option_pair(
-        hass,
-        data.get(CONF_CHARGE_ENTITY),
-        data.get(CONF_CHARGE_OPTION),
-        data.get(CONF_IDLE_OPTION),
-        CONF_CHARGE_OPTION,
-        "options_needed",
-    )
+    return inverter.check(hass, data)
 
 
 def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -354,7 +256,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
         self.data: dict[str, Any] = {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Name and inverter type."""
+        """The inverter, from the supported ones, and a name."""
         if user_input is not None:
             self.data.update(user_input)
             return await self.async_step_sources()
@@ -362,10 +264,12 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_NAME, default=NAME): sel.TextSelector(),
                     vol.Required(CONF_ADAPTER, default=ADAPTER_SUNGROW): sel.SelectSelector(
-                        sel.SelectSelectorConfig(options=[ADAPTER_SUNGROW, ADAPTER_GENERIC], translation_key="adapter")
+                        sel.SelectSelectorConfig(
+                            options=list(INVERTERS), translation_key="adapter", mode=sel.SelectSelectorMode.LIST
+                        )
                     ),
+                    vol.Required(CONF_NAME, default=DEFAULT_TITLE): sel.TextSelector(),
                 }
             ),
         )
@@ -421,7 +325,7 @@ class PlannerConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         found = find_controls(self.hass, self.data[CONF_ADAPTER])
         if user_input is not None:
-            errors = _check_inverter(self.hass, user_input)
+            errors = _check_inverter(self.hass, self.data[CONF_ADAPTER], user_input)
             if not errors:
                 self.data.update(_clean(user_input))
                 name = self.data.pop(CONF_NAME)
@@ -501,7 +405,7 @@ class PlannerOptionsFlow(OptionsFlow):
         cur = self._current()
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _check_inverter(self.hass, user_input)
+            errors = _check_inverter(self.hass, cur.get(CONF_ADAPTER), user_input)
             if not errors:
                 self._merge(user_input, inverter_schema(cur))
                 return self.async_create_entry(data=self.data)
