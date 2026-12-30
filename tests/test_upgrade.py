@@ -15,6 +15,7 @@ from pathlib import Path
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
@@ -181,6 +182,8 @@ async def life(hass: HomeAssistant, setup: str, hass_storage: dict) -> dict:
 
 async def restart(hass: HomeAssistant, setup: str, state: dict, hass_storage: dict) -> dict:
     """The release was in the middle of a charge when Home Assistant restarted with the update."""
+    # The inverter's integration has numbers, so their action is there before the charge goes on.
+    assert await async_setup_component(hass, "number", {})
     sent = inverter(hass, setup)
     hass.states.async_set("number.battery_max_discharge_power", "10")
     hass_storage[STATE] = state

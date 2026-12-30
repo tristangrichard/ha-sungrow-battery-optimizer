@@ -781,6 +781,15 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._publish_plan_sensors(now_ms, level)
         if decision.command:
             _LOGGER.info("Grid charge %s: %s", decision.command, decision.reason)
+        _LOGGER.debug(
+            "Battery at %s%%: grid charge %s W, discharge at most %s W, export limited: %s, control: %s (%s)",
+            level,
+            self.charge_w,
+            decision.max_discharge_w,
+            limited,
+            self.snapshot.control_enabled,
+            decision.reason,
+        )
         if self.snapshot.control_enabled:
             # Asked for on every run; the writer never re-sends a confirmed value.
             if self.charge and self.charge_w:

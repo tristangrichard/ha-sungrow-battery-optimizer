@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-import logging
 import math
 import re
 from typing import Any, NamedTuple
@@ -32,8 +31,6 @@ from ..planner import HOLD_W
 from .base import Adapter, Write
 from .forms import entity_field, required
 from .lookup import by_key, capacity_of, filled, number_of
-
-_LOGGER = logging.getLogger(__name__)
 
 # The integration's entities as "domain.translation_key". Those of the battery:
 HUAWEI_CONTROLS = {
@@ -195,10 +192,7 @@ class HuaweiAdapter(Adapter):
             minutes = max(0, math.ceil(left_ms / 60_000)) + HUAWEI_SPARE_MIN
             action = HUAWEI_CHARGE
             data |= {"power": w.value.power_w, "duration": min(minutes, HUAWEI_MAX_MIN)}
-        try:
-            await self.hass.services.async_call(HUAWEI_SOLAR, action, data, blocking=True)
-        except Exception as err:
-            _LOGGER.warning("%s.%s failed: %s", HUAWEI_SOLAR, action, err)
+        await self._async_call(HUAWEI_SOLAR, action, data, f"{HUAWEI_SOLAR}.{action}")
 
     @property
     def entities(self) -> list[str]:

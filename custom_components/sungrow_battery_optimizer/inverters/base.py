@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import logging
@@ -9,11 +10,14 @@ import math
 from typing import Any, ClassVar
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from ..const import CONF_EXPORT_LIMIT_ENTITY, CONF_EXPORT_SWITCH_ENTITY, CONF_MAX_DISCHARGE_ENTITY, CONF_MAX_SOC_ENTITY
 from ..executor import EnsureWriter
 
 _LOGGER = logging.getLogger(__name__)
+
+EVENTS_KEPT = 300
 
 
 @dataclass
@@ -102,6 +106,7 @@ class Adapter:
         self.hass = hass
         self.conf = conf
         self.writer = EnsureWriter()
+        self.events: deque[dict[str, Any]] = deque(maxlen=EVENTS_KEPT)  # what was sent, for the diagnostics
         self.wanted: list[Write] = []
         self.charge_end: int | None = None  # when the running charge should end, for inverters that take a time
 
@@ -192,29 +197,48 @@ class Adapter:
             w = self.resolve(wanted)
             state = self.hass.states.get(w.entity_id)
             have = state.state if state else None
+            waiting = not self.writer.settled(w.entity_id)
             send, warning = self.writer.check(w.entity_id, w.value, have, now, self.same(w.entity_id))
             if warning:
                 warnings.append(warning)
                 _LOGGER.warning(warning)
+                self._note(entity_id=w.entity_id, gave_up_on=str(w.value), reads=have)
+            elif waiting and not send and self.writer.settled(w.entity_id):
+                _LOGGER.debug("%s took %s (reads %s)", w.entity_id, w.value, have)
+                self._note(entity_id=w.entity_id, took=str(w.value), reads=have)
             if send:
+                _LOGGER.debug("%s reads %s, should be %s", w.entity_id, have, w.value)
                 await self._async_send(w)
         return warnings
 
     async def _async_send(self, w: Write) -> None:
         domain = w.entity_id.split(".", 1)[0]
+        data: dict[str, Any] = {"entity_id": w.entity_id}
+        if domain in ("select", "input_select"):
+            service = "select_option"
+            data["option"] = w.value
+        elif domain in ("number", "input_number"):
+            service = "set_value"
+            data["value"] = w.value
+        elif domain in ("switch", "input_boolean"):
+            service = "turn_on" if w.value == "on" else "turn_off"
+        else:
+            _LOGGER.error("Don't know how to write %s", w.entity_id)
+            return
+        await self._async_call(domain, service, data, f"Writing {w.value} to {w.entity_id}")
+
+    async def _async_call(self, domain: str, service: str, data: dict[str, Any], what: str) -> None:
+        """Call an action, and keep what was sent and how it went."""
+        _LOGGER.debug("Calling %s.%s %s", domain, service, data)
+        error = None
+        # The action gets a copy, so what is kept is what was sent.
         try:
-            if domain in ("select", "input_select"):
-                await self.hass.services.async_call(
-                    domain, "select_option", {"entity_id": w.entity_id, "option": w.value}, blocking=True
-                )
-            elif domain in ("number", "input_number"):
-                await self.hass.services.async_call(
-                    domain, "set_value", {"entity_id": w.entity_id, "value": w.value}, blocking=True
-                )
-            elif domain in ("switch", "input_boolean"):
-                service = "turn_on" if w.value == "on" else "turn_off"
-                await self.hass.services.async_call(domain, service, {"entity_id": w.entity_id}, blocking=True)
-            else:
-                _LOGGER.error("Don't know how to write %s", w.entity_id)
+            await self.hass.services.async_call(domain, service, dict(data), blocking=True)
         except Exception as err:
-            _LOGGER.warning("Writing %s to %s failed: %s", w.value, w.entity_id, err)
+            error = f"{type(err).__name__}: {err}"
+            _LOGGER.warning("%s failed: %s", what, err)
+        self._note(action=f"{domain}.{service}", data=data, error=error)
+
+    def _note(self, **event: Any) -> None:
+        """Keep an event for the diagnostics."""
+        self.events.append({"time": dt_util.utcnow().isoformat(), **event})

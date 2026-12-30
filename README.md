@@ -298,6 +298,15 @@ Starting a grid charge counts as much as 0.05 kWh at the average of the known bu
 
 Energy still stored at the end of the plan is valued at the plan's cheapest price divided by the charge efficiency.
 
+## Reporting a problem
+
+[Open an issue](https://github.com/tristangrichard/ha-sungrow-battery-optimizer/issues) with what you expected, what happened and when, and attach:
+
+1. **The diagnostics file:** **Settings → Devices & services → Sungrow Battery Optimizer → ⋮ → Download diagnostics**. It holds your settings, the entities you picked and what they show, the plan, today's decisions, and the last 300 commands and confirmations since Home Assistant started. Download it before you restart.
+2. **A debug log**, if you can make the problem happen again: on the same page, choose **Enable debug logging**, wait for the problem, and turn it off again. The log then downloads. It shows every decision, every command sent and whether the inverter took it.
+
+Look through both before you post them: they contain your entity IDs, prices and power use.
+
 ## Development
 
 ```bash
