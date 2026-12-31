@@ -75,6 +75,7 @@ def plan_dict(plan: Plan) -> dict[str, Any]:
             }
             for s, q in zip(plan.result.steps, plan.quarters, strict=True)
         ],
+        "charges": [{"start": w.start, "end": w.end, "powerW": w.power_w} for w in plan.charges],
     }
 
 
@@ -175,9 +176,15 @@ class Describer:
 
     # -- main ------------------------------------------------------------------------------
     def describe(
-        self, plan: dict[str, Any] | None, now: int, *, controller: str, kept_log: list | None = None
+        self,
+        plan: dict[str, Any] | None,
+        now: int,
+        *,
+        controller: str,
+        kept_log: list | None = None,
+        charge_w: int | None = None,
     ) -> tuple[str, dict[str, Any]]:
-        """State and attributes of the plan summary sensor."""
+        """State and attributes of the plan summary sensor. ``charge_w``: the power of the running charge."""
         headline: str | None = None
         now_text: str | None = None
         now_key: str | None = None
@@ -186,7 +193,7 @@ class Describer:
         if not plan or now - plan["t"] > 30 * 60 * 1000:
             headline = "No current plan"
         else:
-            now_key, now_text, now_pct, lines = self._describe_plan(plan, now)
+            now_key, now_text, now_pct, lines = self._describe_plan(plan, now, charge_w)
             headline = now_text
             if controller != CONTROLLER_OPTIMIZER:
                 headline += " (plan only: Control is off)"
@@ -253,7 +260,7 @@ class Describer:
             "planned_at": iso_utc(plan["t"]) if plan else None,
         }
 
-    def _describe_plan(self, plan: dict[str, Any], now: int):
+    def _describe_plan(self, plan: dict[str, Any], now: int, charge_w: int | None = None):
         reserve = plan.get("reserveKwh") or 0
         cap = plan["capacityKwh"]
 
@@ -343,6 +350,18 @@ class Describer:
             """What a kWh from the battery costs to put back, about."""
             return nxt["price"] / 0.9 + 0.1
 
+        def charge_power(g: dict) -> str:
+            """The power that is sent. The plan's quarters differ, but each window runs at one power."""
+            powers = [w["powerW"] for w in plan.get("charges", []) if w["start"] < g["end"] and w["end"] > g["start"]]
+            if charge_w and g["start"] <= now:
+                # The running charge keeps its own power, whatever a newer plan says.
+                later = [w["powerW"] for w in plan.get("charges", []) if now < w["start"] < g["end"]]
+                powers = [charge_w, *later]
+            if not powers:
+                powers = [max((s.get("gridChargeKwh") or 0) for s in g["steps"]) / 0.25 * 1000]
+            low, high = (to_fixed(w / 1000, 1) for w in (min(powers), max(powers)))
+            return f"{high} kW" if low == high else f"{low}–{high} kW"
+
         def describe(g: dict) -> tuple[str, str] | None:
             """The log key and the text: what happens, and why."""
             first = g["steps"][0]
@@ -352,7 +371,6 @@ class Describer:
             if a == "charge":
                 grid = self._sum(g["steps"], "gridChargeKwh")
                 price = self._avg(g["steps"], "buy", "gridChargeKwh")
-                kw = max((s.get("gridChargeKwh") or 0) for s in g["steps"]) / 0.25
                 u = uses_after(g["end"], 3)
                 via = self._avg(u["via"]["steps"], "buy", "gridChargeKwh") if u and u.get("via") else None
                 if u and via is not None and u["price"] > price and via > price:
@@ -372,7 +390,7 @@ class Describer:
                     else ""
                 )
                 return KEY_CHARGE, (
-                    f"Charging to {pct(last['socEndKwh'])}{bursts} ({self._kwh(grid)}, {to_fixed(kw, 1)} kW):"
+                    f"Charging to {pct(last['socEndKwh'])}{bursts} ({self._kwh(grid)}, {charge_power(g)}):"
                     f" the grid price is {self._kr(price)}{why}"
                 )
             if a == "paused":

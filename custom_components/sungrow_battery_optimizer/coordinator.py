@@ -1073,7 +1073,11 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         kept = self._restored_log if self.describer.log is None else None
         self._restored_log = None
         s.summary = self.describer.describe(
-            plan_dict(s.plan) if s.plan else None, now_ms, controller=controller, kept_log=kept
+            plan_dict(s.plan) if s.plan else None,
+            now_ms,
+            controller=controller,
+            kept_log=kept,
+            charge_w=(self.charge_w or self.charge.power_w) if self.charge else None,
         )
 
     async def _async_new_schedule(self) -> None:

@@ -119,3 +119,22 @@ def test_log_joins_what_an_older_version_wrote_today():
         "00:00–10:00: Held the battery at 100%",
         "10:00–16:00: Battery paused by the inverter's schedule at 100%",
     ]
+
+
+def test_shows_the_power_that_is_sent():
+    """The plan's quarters differ in power, but a charge runs at its window's."""
+    p = plan(2, (1, "charge", 0.5, 20), (1, "charge", 0.5, 60), (18, "self", 2, 0), level=0)
+    end = p["t"] + 8 * QUARTER
+    p["charges"] = [{"start": p["t"], "end": end, "powerW": 3000}]
+
+    def power(charge_w: int | None = None, now: int = p["t"]) -> str:
+        return Describer(TZ).describe(p, now, controller="optimizer", charge_w=charge_w)[1]["lines"][0]
+
+    assert "(6.0 kWh, 3.0 kW)" in power(), "not the 4 kW of the busiest quarter"
+    assert "(6.0 kWh, 2.5 kW)" in power(2500), "the running charge keeps its own"
+    middle = p["t"] + 4 * QUARTER
+    p["charges"] = [{"start": p["t"], "end": middle, "powerW": 2000}, {"start": middle, "end": end, "powerW": 4000}]
+    assert "(6.0 kWh, 2.0–4.0 kW)" in power(), "two windows in one line"
+    assert "(6.0 kWh, 2.5–4.0 kW)" in power(2500)
+    p["t"] = middle
+    assert "(4.0 kWh, 4.0 kW)" in power(4000, middle)

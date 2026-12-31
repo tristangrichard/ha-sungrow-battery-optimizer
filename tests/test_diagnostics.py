@@ -38,6 +38,7 @@ async def test_the_file_shows_settings_commands_and_plan(hass_tz, setup):  # noq
     assert all(e["error"] is None and e["time"] for e in sent)
     assert power in [e["entity_id"] for e in found["sent"] if "took" in e]
     assert found["plan"]
+    assert ", 3.0 kW)" in entry.runtime_data.snapshot.summary[0], "the 2979 W that was sent"
 
 
 async def test_the_file_of_an_entry_that_is_not_loaded(hass: HomeAssistant):
