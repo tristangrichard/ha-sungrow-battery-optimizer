@@ -1,0 +1,22 @@
+name: Idea
+description: Suggest an improvement, or support for another inverter.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you missing?
+      description: The situation you are in, and what you'd like to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How could it work?
+  - type: textarea
+    id: inverter
+    attributes:
+      label: For a new inverter
+      description: >-
+        The model, a link to its Home Assistant integration, and the entities or actions that start a charge, set its
+        power and limit the discharge.
