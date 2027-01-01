@@ -1,0 +1,44 @@
+name: Beta inverter report
+description: Tell how it went on a real FoxESS, Huawei or other inverter, also when everything worked.
+title: "Inverter report: "
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Inverter and battery model
+    validations:
+      required: true
+  - type: input
+    id: integration
+    attributes:
+      label: The inverter's own integration, and its version
+      placeholder: FoxESS - Modbus, version …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Sungrow Battery Optimizer version
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked with Control on?
+      options:
+        - label: A grid charge started, at the planned power
+        - label: The grid charge stopped, and the inverter went back to normal
+        - label: The discharge limit held the battery, and was put back
+        - label: The export limit was set, and was put back
+        - label: The summer limit was set, and was put back
+  - type: textarea
+    id: details
+    attributes:
+      label: What didn't work, or was different from what you expected?
+  - type: textarea
+    id: files
+    attributes:
+      label: Diagnostics file
+      description: >-
+        Settings → Devices & services → Sungrow Battery Optimizer → ⋮ → Download diagnostics, after the first grid
+        charge and before you restart. Look through it first: it contains your entity IDs, prices and power use.

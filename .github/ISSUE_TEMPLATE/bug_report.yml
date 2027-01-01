@@ -1,0 +1,68 @@
+name: Problem
+description: Something doesn't work, or the plan or the battery does something unexpected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: If the battery is doing something it shouldn't, turn off **Control** first.
+  - type: input
+    id: version
+    attributes:
+      label: Integration version
+      placeholder: "0.20.0"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: inverter
+    attributes:
+      label: Inverter
+      options:
+        - Sungrow
+        - FoxESS (beta)
+        - Huawei (beta)
+        - Other (generic adapter)
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Inverter model
+  - type: dropdown
+    id: control
+    attributes:
+      label: Was Control on?
+      options:
+        - "Yes"
+        - "No, shadow mode"
+        - "Not set up yet"
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and when?
+      description: Give the time, so it can be found in the files.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Diagnostics file and debug log
+      description: >-
+        Drag the files in here. Diagnostics (0.21.0 and later): Settings → Devices & services → Sungrow Battery
+        Optimizer → ⋮ → Download diagnostics, before you restart. For a debug log, choose Enable debug logging on the
+        same page, wait for the problem and turn it off again. Look through both first: they contain your entity IDs,
+        prices and power use.
