@@ -8,6 +8,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.sungrow_battery_optimizer.config_flow import PlannerConfigFlow
 from custom_components.sungrow_battery_optimizer.const import DOMAIN
 
 PRICES = {"prices": [{"start": "2026-12-10T00:00:00+01:00", "price": 1.0}]}
@@ -264,6 +265,17 @@ def fields(result) -> set[str]:
     return {str(k) for k in result["data_schema"].schema}
 
 
+def current_entry() -> MockConfigEntry:
+    """An entry with today's settings. Home Assistant 2027.1 only opens the options of a migrated one."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="B",
+        version=PlannerConfigFlow.VERSION,
+        minor_version=PlannerConfigFlow.MINOR_VERSION,
+        options={"adapter": "sungrow", **SOURCES, **BATTERY, **PLANNING},
+    )
+
+
 async def options_planning(hass: HomeAssistant, entry):
     """The options flow, at the planning step."""
     r = await hass.config_entries.options.async_init(entry.entry_id)
@@ -280,7 +292,7 @@ async def finish_options(hass: HomeAssistant, r, planning: dict) -> None:
 
 async def test_fills_in_the_inverters_windows_until_they_are_emptied(hass: HomeAssistant):
     set_entities(hass)
-    entry = MockConfigEntry(domain=DOMAIN, title="B", options={"adapter": "sungrow", **SOURCES, **BATTERY, **PLANNING})
+    entry = current_entry()
     entry.add_to_hass(hass)
     r = await options_planning(hass, entry)
     assert not FOUND.keys() & suggested(r).keys(), "nothing to fill in without the integration"
@@ -308,7 +320,7 @@ async def test_fills_in_the_inverters_windows_until_they_are_emptied(hass: HomeA
 async def test_picking_windows_by_hand_drops_the_typed_hours(hass: HomeAssistant):
     set_entities(hass)
     hass.states.async_set("sensor.my_window", "16:00-24:00")
-    entry = MockConfigEntry(domain=DOMAIN, title="B", options={"adapter": "sungrow", **SOURCES, **BATTERY, **PLANNING})
+    entry = current_entry()
     entry.add_to_hass(hass)
     r = await options_planning(hass, entry)
     assert fields(r) >= TYPED
@@ -377,7 +389,7 @@ async def test_rejects_windows_that_dont_work(hass: HomeAssistant, change, error
 async def test_a_house_load_without_the_car_needs_the_charger(hass: HomeAssistant):
     set_entities(hass)
     hass.states.async_set("sensor.charger", "0", {"unit_of_measurement": "W"})
-    entry = MockConfigEntry(domain=DOMAIN, title="B", options={"adapter": "sungrow", **SOURCES, **BATTERY, **PLANNING})
+    entry = current_entry()
     entry.add_to_hass(hass)
     r = await hass.config_entries.options.async_init(entry.entry_id)
     key = next(k for k in r["data_schema"].schema if k == "house_load_includes_ev")
